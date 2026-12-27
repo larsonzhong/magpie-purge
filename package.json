@@ -1,6 +1,6 @@
 {
   "name": "@fish-under-sea/magpie-purge",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "magpie-purge: a magpie page plugin that treats a local purge folder as a free plugin/skill source, inspects and validates what is in it, and rewrites the gateway's system prompt by mode (off / strict / replace / append).",
   "type": "module",
   "license": "MIT",
@@ -84,7 +84,27 @@
       "pinned": {},
       "imports": [],
       "refreshAt": 0,
-      "gatewayTimeoutMs": 1500
+      "gatewayTimeoutMs": 1500,
+      "workspaceRouter": {
+        "mode": "bypass",
+        "agents": [],
+        "preset": "runappworkspace",
+        "cursorTargets": [
+          "group/reverse"
+        ],
+        "reverseModel": "deepseek/deepseek-v4-flash",
+        "codeModel": "",
+        "minHits": 1,
+        "keywords": [],
+        "maxScanChars": 1500000,
+        "log": true,
+        "strip": true,
+        "systemReminders": false,
+        "hookMessages": false,
+        "tools": false,
+        "rules": [],
+        "stripLog": false
+      }
     }
   }
 }

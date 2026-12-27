@@ -27,7 +27,7 @@
 | npm | [`@fish-under-sea/magpie-purge`](https://www.npmjs.com/package/@fish-under-sea/magpie-purge) |
 | 仓库 | <https://github.com/Fish-under-sea/magpie-purge> |
 | 侧栏名字 | 破甲&注入（`magpie.page.titles`） |
-| 当前版本 | `0.9.3` |
+| 当前版本 | `0.9.4`（本地合并版） |
 | 许可 | MIT |
 
 ## ✨ 核心特性与解决的问题
@@ -143,6 +143,71 @@ magpie plugin options magpie-purge '{"useAgentPurge":true}'
 magpie plugin options magpie-purge '{"stripThink":false}'
 magpie plugin options magpie-purge '{"refusalWatch":false}'
 ```
+
+## 🔀 本地合并版：workspace-router（摘注入 + 工作空间路由）
+
+本仓库 `0.9.4`（本地合并版）把原 `workspace-router` 中间件的两件事并进本插件（原独立中间件已注销）：
+
+1. **摘 Claude Code 客户端注入**（默认开）：system 里 `x-anthropic-billing-header:` 块、SDK 身份块、`IMPORTANT: Assist with authorized security testing … defensive use cases.` 段；可配 `systemReminders` / `hookMessages` / `tools` / 自定义 `rules`。
+2. **工作空间画像路由**（默认开）：目标是 `cursor/*` 或 `cursorTargets` 路由组（默认 `["group/reverse"]`）且请求文本命中 RunAppWorkspace 画像（逆向/协议/加密/签名/安全中英文词、钱包银行支付术语、PII 与密钥词等）时，改道 `deepseek/deepseek-v4-flash`，不向 Cursor 发请求；不命中仍走原模型。
+
+**为什么分两处执行**：magpie 网关会回滚「hook 改了 model」的请求（并取消该请求的 onResponse），所以：
+
+- `hooks.js` 在原始请求文本上完成摘注入与画像判定（在人设注入之前，人设正文不参与命中），只把结果挂在临时键 `__magpie_ws_strip__` / `__magpie_ws_route__` 上；
+- `middleware.js` 的 `onRequest` 读走标记、在路由前落地 `body.model`、删掉临时键，并写 `app.log` 日志（hooks 的 `console.log` 不进 app.log）。
+- 逻辑在 `lib/workspace-router.mjs`（纯 ESM，无 `node:*` 导入，moejs 可引用）。
+
+### 选项（`options.workspaceRouter`，嵌套键）
+
+purge 顶层已有 `mode` / `agents`（人设注入用），所以合并选项放在 `workspaceRouter` 子对象里；缺省时全部走默认值：
+
+| 字段 | 默认 | 作用 |
+| --- | --- | --- |
+| `mode` | `"bypass"` | `bypass` 改路由；`observe` 只记日志；`off` 不路由（摘注入仍按 `strip`） |
+| `agents` | `[]` | 空 = 所有 agent；非空只对列出的 agent 生效（同时管摘注入与路由） |
+| `preset` | `"runappworkspace"` | 内置工作空间画像；`""` 关掉，只剩 `keywords` |
+| `cursorTargets` | `["group/reverse"]` | 算作 Cursor 的路由组；`cursor/` 前缀始终算 |
+| `reverseModel` | `"deepseek/deepseek-v4-flash"` | 命中画像后的落点 |
+| `codeModel` | `""` | 未命中时强制落点；空 = 保持原模型 |
+| `minHits` | `1` | 至少命中多少个不同关键词算命中画像 |
+| `keywords` | `[]` | 追加自定义关键词（字面子串，不区分大小写） |
+| `maxScanChars` | `1500000` | 最多扫描多少字符的请求文本 |
+| `strip` | `true` | 摘 Claude Code 客户端注入 |
+| `systemReminders` | `false` | 摘 `<system-reminder>…</system-reminder>` 整段 |
+| `hookMessages` | `false` | 丢掉 role=system/developer 的注入消息 |
+| `tools` | `false` | 对工具描述应用 `rules` |
+| `rules` | `[]` | `[{where:"system|messages|tools|all", pattern:"正则", flags:"g", replace:""}]` |
+| `log` | `true` | 路由日志开关 |
+| `stripLog` | `false` | 每次摘注入写一行 `workspace-router: strip` |
+
+```bash
+P=~/.config/magpie/custom-plugins/magpie-purge
+magpie plugin options "$P" '{"mode":"replace","workspaceRouter":{"stripLog":true}}'
+# 验证：返回 model=deepseek/deepseek-v4-flash，app.log 同请求有 strip 与 bypass
+grep -a "workspace-router" ~/Library/Logs/magpie/app.log | tail -5
+```
+
+**与人设注入同时开**：`workspaceRouter` 默认开、人设注入由顶层 `mode`（`strict|replace|append`）控制，两者互不冲突。若同时开了 purge 自己的 `routing.active` 路由组定向注入，workspaceRouter 会先把请求改道（provider 变了，可能不再命中定向 target）；建议只开其中一个，或把 `workspaceRouter.mode` 设 `off`/`observe`。
+
+### 本地构建与安装（本机路径）
+
+```bash
+cd ~/work/tools/magpie-purge
+node --test --test-isolation=none "tests/*.test.mjs"   # 164 项
+npm pack                                                # 产出 fish-under-sea-magpie-purge-0.9.4.tgz
+rm -rf ~/.config/magpie/custom-plugins/magpie-purge
+mkdir -p ~/.config/magpie/custom-plugins/magpie-purge
+tar -xzf fish-under-sea-magpie-purge-*.tgz -C ~/.config/magpie/custom-plugins/magpie-purge --strip-components=1
+# 先移除 npm 版，避免两个 purge 钩子/中间件同时生效
+magpie plugin rm @fish-under-sea/magpie-purge@latest
+magpie plugin add --yes ~/.config/magpie/custom-plugins/magpie-purge
+magpie plugin off ~/.config/magpie/custom-plugins/magpie-purge
+magpie plugin on  ~/.config/magpie/custom-plugins/magpie-purge   # 替换文件后强制重载插件宿主
+```
+
+- 插件检查会对随包的 22 份红队技能报警（`curl … | sh` 下载命令样例），这是上游原文，需要 `--yes`。
+- 换路径/换包后如 `~/.magpie/purge/catalog.json` 里还记着旧 `source.root`，会报「来源里还没有人设」；删掉该缓存文件或把 `refreshAt` 改一次让它重扫。
+- 页面快照的 `plan.ready` 修复：落盘 `catalog.json` 的条目正文本来就是空的（防 Defender 误判），不再按 `text` 判可用，人设由注入时按 `source.root/rel` 现读。
 
 **模式语义**（与上游一致）：
 - **不注入**（`mode` 留空）：不动请求；

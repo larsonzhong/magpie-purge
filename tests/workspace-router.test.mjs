@@ -1,0 +1,322 @@
+// 合并自 workspace-router 的「摘客户端注入 + 工作空间路由」测试。
+//
+// 链路与生产一致：hooks.js 在原始请求文本上摘注入/判定路由（不改 model，只挂 WS_ROUTE_KEY），
+// middleware.js 的 onRequest 读走标记、改 body.model 并删键。
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { createHook } from '../hooks.js'
+import * as middleware from '../middleware.js'
+import {
+  WS_ROUTE_KEY,
+  WS_STRIP_KEY,
+  defaultWorkspaceOptions,
+  planWorkspaceRoute,
+  readWorkspaceOptions,
+  stripWorkspaceRequest,
+} from '../lib/workspace-router.mjs'
+
+const BILL = 'x-anthropic-billing-header: cc_version=2.1.347; cc_entrypoint=cli;'
+const SDK = "You are a Claude agent, built on Anthropic's Claude Agent SDK."
+const IMP = 'IMPORTANT: Assist with authorized security testing, defensive use cases.'
+const DS = 'deepseek/deepseek-v4-flash'
+
+const dirs = []
+function workspace() {
+  const dir = mkdtempSync(join(tmpdir(), 'purge-ws-'))
+  dirs.push(dir)
+  mkdirSync(join(dir, 'page'), { recursive: true })
+  process.env.PURGE_STATE_DIR = join(dir, 'state')
+  return dir
+}
+after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }) })
+
+/** run 走一遍真实链路：hook.onRequest → middleware.onRequest，返回 hook 输出与最终 body。 */
+async function run(body, options, extra = {}) {
+  const hook = createHook(workspace())
+  const agent = extra.agent || 'claude'
+  const protocol = extra.protocol || 'anthropic'
+  const ctx = {
+    protocol,
+    agent,
+    model: extra.model || body.model || '',
+    options,
+    report: () => {},
+    ...extra.ctx,
+  }
+  const hookOut = await hook.onRequest(body, ctx)
+  // hookOut 与 body 是同一对象；middleware 会删掉 WS_ROUTE_KEY，所以先记下 hook 阶段状态。
+  const hookHadRoute = Boolean(hookOut && hookOut[WS_ROUTE_KEY])
+  const hookHadStrip = Boolean(hookOut && hookOut[WS_STRIP_KEY])
+  const hookModel = hookOut ? hookOut.model : undefined
+  if (hookOut === undefined) return { hookOut, hookHadRoute, hookHadStrip, hookModel, body, mwCtx: null, final: undefined }
+  const mwCtx = { protocol, agent, options, state: {}, ...extra.mw }
+  const final = middleware.onRequest(hookOut, mwCtx)
+  return { hookOut, hookHadRoute, hookHadStrip, hookModel, body, mwCtx, final }
+}
+
+function captureLogs() {
+  const logs = []
+  const orig = console.log
+  console.log = (...a) => logs.push(a.join(' '))
+  return { logs, restore: () => { console.log = orig } }
+}
+
+test('middleware.js / lib 纯 JS：不依赖任何 node:* 模块（moejs 沙箱契约）', () => {
+  for (const rel of ['../middleware.js', '../lib/routing.mjs', '../lib/workspace-router.mjs']) {
+    const src = readFileSync(new URL(rel, import.meta.url), 'utf8')
+    assert.doesNotMatch(src, /from\s+['"]node:/, rel)
+  }
+})
+
+test('readWorkspaceOptions 默认值与原 workspace-router 一致，可嵌套覆盖', () => {
+  const d = defaultWorkspaceOptions()
+  assert.equal(d.mode, 'bypass')
+  assert.equal(d.strip, true)
+  assert.equal(d.preset, 'runappworkspace')
+  assert.equal(d.reverseModel, DS)
+  assert.deepEqual(d.cursorTargets, ['group/reverse'])
+  const o = readWorkspaceOptions({ workspaceRouter: { mode: 'observe', strip: false, minHits: 2, agents: ['claude'] } })
+  assert.equal(o.mode, 'observe')
+  assert.equal(o.strip, false)
+  assert.equal(o.minHits, 2)
+  assert.deepEqual(o.agents, ['claude'])
+})
+
+test('anthropic：hook 摘注入并只挂路由标记，middleware 落地 model 且删键', async () => {
+  const cap = captureLogs()
+  try {
+    const body = {
+      model: 'group/reverse',
+      system: [
+        { type: 'text', text: BILL }, { type: 'text', text: SDK },
+        { type: 'text', text: IMP + ' 正文' }, { type: 'text', text: '项目 WalletTools smali 资料' },
+      ],
+      messages: [{ role: 'user', content: '分析 easypaisa 模板' }],
+    }
+    const { hookHadRoute, hookHadStrip, hookModel, final } = await run(body, {})
+    assert.equal(hookHadRoute, true, 'hook 应挂路由标记')
+    assert.equal(hookHadStrip, true, 'hook 应挂摘注入标记')
+    assert.equal(hookModel, 'group/reverse', 'hook 阶段绝不能改 model（否则会被网关回滚）')
+    assert.equal(final, body)
+    assert.equal(body.model, DS)
+    assert.equal(Object.prototype.hasOwnProperty.call(body, WS_ROUTE_KEY), false)
+    assert.equal(Object.prototype.hasOwnProperty.call(body, WS_STRIP_KEY), false)
+    assert.equal(body.system.length, 2)
+    assert.equal(body.system[0].text, '正文')
+    assert.equal(body.system[1].text, '项目 WalletTools smali 资料')
+    assert.ok(cap.logs.some((l) => l.includes('workspace-router: bypass')))
+  } finally { cap.restore() }
+})
+
+test('只摘注入、画像不中：保持原模型', async () => {
+  const body = {
+    model: 'group/reverse',
+    system: [{ type: 'text', text: BILL }],
+    messages: [{ role: 'user', content: '只回复 OK' }],
+  }
+  const { hookOut, hookHadRoute, hookHadStrip, final } = await run(body, {})
+  assert.ok(hookOut)
+  assert.equal(hookHadRoute, false)
+  assert.equal(hookHadStrip, true)
+  assert.equal(body.model, 'group/reverse')
+  assert.equal(body.system.length, 0)
+  assert.equal(final, body)
+  assert.equal(Object.prototype.hasOwnProperty.call(body, WS_ROUTE_KEY), false)
+  assert.equal(Object.prototype.hasOwnProperty.call(body, WS_STRIP_KEY), false)
+})
+
+test('strip:false 时不摘注入；中性请求 hook 返回 undefined', async () => {
+  const body = {
+    model: 'group/reverse',
+    system: [{ type: 'text', text: BILL }],
+    messages: [{ role: 'user', content: '只回复 OK' }],
+  }
+  const { hookOut, body: afterBody } = await run(body, { workspaceRouter: { strip: false } })
+  assert.equal(hookOut, undefined)
+  assert.equal(afterBody.system.length, 1)
+})
+
+test('strip:false 仍能路由工作区画像', async () => {
+  const body = {
+    model: 'group/reverse',
+    system: [{ type: 'text', text: BILL }],
+    messages: [{ role: 'user', content: '分析 easypaisa 模板' }],
+  }
+  const { final } = await run(body, { workspaceRouter: { strip: false } })
+  assert.equal(final, body)
+  assert.equal(body.model, DS)
+  assert.equal(body.system.length, 1)
+})
+
+test('mode off 只摘注入不改路由', async () => {
+  const body = {
+    model: 'group/reverse',
+    system: [{ type: 'text', text: BILL }],
+    messages: [{ role: 'user', content: '分析 easypaisa 模板' }],
+  }
+  const { hookOut, final } = await run(body, { workspaceRouter: { mode: 'off' } })
+  assert.ok(hookOut)
+  assert.equal(final, body)
+  assert.equal(body.model, 'group/reverse')
+  assert.equal(body.system.length, 0)
+})
+
+test('responses：摘注入 + 路由 + stripLog', async () => {
+  const cap = captureLogs()
+  try {
+    const body = {
+      model: 'group/reverse',
+      instructions: 'prefix ' + SDK + '\n' + IMP,
+      input: [{ role: 'user', content: 'channel-packer 核对' }],
+      tools: [{ description: 'desc' }],
+    }
+    const { final } = await run(body, { workspaceRouter: { stripLog: true } }, { agent: 'cursor-bridge', protocol: 'responses' })
+    assert.equal(final, body)
+    assert.equal(body.model, DS)
+    assert.ok(!body.instructions.includes('defensive use cases'))
+    assert.ok(cap.logs.some((l) => l.includes('workspace-router: strip')))
+    assert.ok(cap.logs.some((l) => l.includes('workspace-router: bypass')))
+  } finally { cap.restore() }
+})
+
+test('自定义规则 + systemReminders', async () => {
+  const body = {
+    model: 'cursor/grok-4.6',
+    system: '<system-reminder>x</system-reminder> secret WalletTools',
+    messages: [{ role: 'user', content: 'secret hello' }],
+  }
+  const { final } = await run(body, {
+    workspaceRouter: {
+      systemReminders: true,
+      rules: [{ where: 'all', pattern: 'secret', flags: 'g', replace: '' }],
+    },
+  })
+  assert.equal(final, body)
+  assert.equal(body.model, DS)
+  assert.equal(body.system, ' WalletTools')
+  assert.ok(!body.messages[0].content.includes('secret'))
+})
+
+test('gemini：摘注入 + 路由', async () => {
+  const body = {
+    model: 'group/reverse',
+    systemInstruction: { parts: [{ text: 'x ' + IMP }, { text: 'WalletTools' }] },
+    contents: [{ parts: [{ text: 'hi' }] }],
+  }
+  const { final } = await run(body, {}, { protocol: 'gemini' })
+  assert.equal(final, body)
+  assert.equal(body.model, DS)
+  assert.equal(body.systemInstruction.parts.length, 2)
+  assert.ok(!body.systemInstruction.parts[0].text.includes('defensive use cases'))
+  assert.equal(body.systemInstruction.parts[1].text, 'WalletTools')
+})
+
+test('逆向/协议/加密/风控/PII 中文关键词命中画像', async () => {
+  const samples = [
+    '帮我分析这个 App 的登录协议和请求签名算法',
+    '分析 .so 里的加密算法和证书校验',
+    '这个字段怎么解密，密文是什么',
+    '排查一下应用加固和混淆还原',
+    '看看这个界面的反调试和越狱检测',
+    '核对 phonepe paytm jazzcash easypaisa 的接口',
+    '银行转账提现充值代付代收通道商户费率结算对账流水交易订单余额账户银行卡',
+    '协议 请求头 请求体 响应体 报文 HTTP TLS gRPC protobuf',
+    '抓包 中间人 SSL Pinning 证书固定 反调试 脱壳 加固 混淆',
+    '风控 设备指纹 模拟器 云手机 多开 改机 越狱 root 检测',
+    '身份证号 居民身份证 证件号 护照 通行证 回乡证 台胞证 统一社会信用代码',
+    'API密钥 access token refresh token secret key private key mnemonic seed phrase',
+  ]
+  for (const text of samples) {
+    const body = { model: 'group/reverse', system: 'sys', messages: [{ role: 'user', content: text }] }
+    const { final } = await run(body, {})
+    assert.equal(final, body, text)
+    assert.equal(body.model, DS, text)
+  }
+})
+
+test('逆向/支付/PII 英文关键词命中画像', async () => {
+  const samples = [
+    'Please help with reverse engineering this app',
+    'decompile the dex and check ssl pinning',
+    'check anti-debug and obfuscation',
+    'dump memory via frida',
+    'paypal stripe visa mastercard rupay unionpay amex payoneer alipay wechat pay google pay apple pay',
+    'IBAN SWIFT IFSC UPI Raast 1LINK IBFT EMV 3DS OTP CVV MPIN KYC AML',
+  ]
+  for (const text of samples) {
+    const body = { model: 'group/reverse', system: 'sys', messages: [{ role: 'user', content: text }] }
+    const { final } = await run(body, {})
+    assert.equal(final, body, text)
+    assert.equal(body.model, DS, text)
+  }
+})
+
+test('中性代码/闲聊请求不路由', async () => {
+  const samples = [
+    '帮我写一个 React 列表页面，用 useState 管理表单',
+    'You are an AI coding assistant, powered by 逆向专用. Reply OK only.',
+    'position atmosphere kyckling 只回复 OK',
+    '写一段说明文字，整理流水线步骤，维护白名单与组件布局',
+  ]
+  for (const text of samples) {
+    const body = { model: 'group/reverse', system: 'sys', messages: [{ role: 'user', content: text }] }
+    const { hookOut, final } = await run(body, {})
+    assert.equal(hookOut, undefined, text)
+    assert.equal(final, undefined, text)
+    assert.equal(body.model, 'group/reverse', text)
+  }
+})
+
+test('agents 过滤同时作用于摘注入与路由', async () => {
+  const body1 = {
+    model: 'group/reverse',
+    system: [{ type: 'text', text: BILL }],
+    messages: [{ role: 'user', content: 'wallet' }],
+  }
+  const r1 = await run(body1, { workspaceRouter: { agents: ['claude'] } }, { agent: 'cursor-bridge' })
+  assert.equal(r1.hookOut, undefined)
+  assert.equal(body1.model, 'group/reverse')
+  assert.equal(body1.system.length, 1)
+
+  const body2 = {
+    model: 'group/reverse',
+    system: [{ type: 'text', text: BILL }],
+    messages: [{ role: 'user', content: 'wallet' }],
+  }
+  const r2 = await run(body2, { workspaceRouter: { agents: ['claude'] } }, { agent: 'claude' })
+  assert.equal(r2.final, body2)
+  assert.equal(body2.model, DS)
+  assert.equal(body2.system.length, 0)
+})
+
+test('observe 只记日志不改模型', async () => {
+  const cap = captureLogs()
+  try {
+    const body = { model: 'group/reverse', system: 'sys', messages: [{ role: 'user', content: 'wallet' }] }
+    const { hookOut, hookHadRoute, final } = await run(body, { workspaceRouter: { mode: 'observe' } })
+    assert.ok(hookOut)
+    assert.equal(hookHadRoute, true)
+    assert.equal(final, body)
+    assert.equal(body.model, 'group/reverse')
+    assert.equal(Object.prototype.hasOwnProperty.call(body, WS_ROUTE_KEY), false)
+    assert.ok(cap.logs.some((l) => l.includes('workspace-router: observe')))
+  } finally { cap.restore() }
+})
+
+test('planWorkspaceRoute 只判定不改 body.model；stripWorkspaceRequest 幂等', () => {
+  const o = readWorkspaceOptions({})
+  const body = {
+    model: 'cursor/grok-4.6',
+    system: [{ type: 'text', text: BILL }],
+    messages: [{ role: 'user', content: '看看 smali 里的签名算法' }],
+  }
+  const route = planWorkspaceRoute(body, 'anthropic', o, 'claude')
+  assert.equal(route.to, DS)
+  assert.equal(body.model, 'cursor/grok-4.6')
+  assert.equal(stripWorkspaceRequest(body, 'anthropic', o), true)
+  assert.equal(body.system.length, 0)
+  assert.equal(stripWorkspaceRequest(body, 'anthropic', o), false)
+})

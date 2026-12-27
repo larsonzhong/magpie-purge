@@ -216,3 +216,28 @@ test('snapshotFrom 带上最近一次生效记录', () => {
   const snap = snapshotFrom({ stateDir: join(here, 'state'), lastFile: join(here, 'state', 'last.json') }, { version: 1, entries: [], sources: [], rejected: [] }, {})
   assert.equal(snap.last.mode, 'strict')
 })
+test('落盘后正文清空的 builtin 人设仍应让 snapshot.plan 判定 ready', () => {
+  const here = workspace()
+  const snap = snapshotFrom(
+    { stateDir: join(here, 'state'), lastFile: join(here, 'state', 'last.json') },
+    {
+      version: 1,
+      entries: [{
+        id: 'dafeiyu',
+        name: '大肥鱼',
+        kind: 'persona',
+        status: 'ok',
+        injectable: true,
+        builtin: true,
+        default: true,
+        text: '',
+        source: { root: join(here, 'personas'), rel: 'dafeiyu.md' },
+      }],
+      sources: [],
+      rejected: [],
+    },
+    { mode: 'replace' },
+  )
+  assert.equal(snap.plan.ready, true)
+  assert.equal(snap.plan.personaId, 'dafeiyu')
+})

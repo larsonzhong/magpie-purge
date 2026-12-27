@@ -20,8 +20,49 @@ import { LIMITS, frontmatter } from './lib/inventory.mjs'
 import { ensurePaths, loadCatalog, ownOptions, sync } from './lib/state.mjs'
 import { appendRoutingTrace } from './lib/topology.mjs'
 import { createStreamStripper, looksLikeRefusal, replyText, streamSlots, stripLeadingThink, stripThinkInPlace } from './lib/response.mjs'
+import { WS_ROUTE_KEY, WS_STRIP_KEY, planWorkspaceRoute, readWorkspaceOptions, stripWorkspaceRequest } from './lib/workspace-router.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
+
+/**
+ * applyWorkspaceRequest 做原 workspace-router 的两件事（本地合并版）：
+ *   1. 摘 Claude Code 客户端注入（options.workspaceRouter.strip，默认开）；
+ *   2. 目标走 Cursor 且命中 RunAppWorkspace 画像时，把路由目标挂到 WS_ROUTE_KEY 上。
+ *
+ * 为什么不直接改 body.model：magpie 会把「hook 改了 model」当失败回滚，所以这里只挂标记，
+ * 由 middleware.js 的 onRequest 读走并在路由前改 model、删标记。
+ * 路由判定在 purge 人设注入之前做，人设正文不参与画像命中。失败一律 fail-open。
+ */
+function applyWorkspaceRequest(body, ctx, options) {
+  try {
+    const o = readWorkspaceOptions(options)
+    const agent = String(ctx?.agent || '')
+    if (o.agents.length && !o.agents.includes(agent)) return false
+    const protocol = ctx?.protocol || ''
+    let changed = false
+    if (o.strip && stripWorkspaceRequest(body, protocol, o)) {
+      body[WS_STRIP_KEY] = { agent, protocol }
+      changed = true
+    }
+    const route = planWorkspaceRoute(body, protocol, o, agent)
+    if (route) {
+      // 日志也留给 middleware 打（hooks 的 console.log 不进 app.log）：
+      // bypass 时 middleware 会改 body.model，observe 只记一行。
+      body[WS_ROUTE_KEY] = {
+        action: o.mode === 'observe' ? 'observe' : 'bypass',
+        from: route.from,
+        to: route.to,
+        hits: route.hits,
+        agent,
+        protocol,
+      }
+      changed = true
+    }
+    return changed
+  } catch {
+    return false
+  }
+}
 
 /** inlineEntries 把页面直接贴进来的人设/技能（存在 options.inline 里）并进候选。 */export function inlineEntries(options = {}) {
   const list = Array.isArray(options.inline) ? options.inline : []
@@ -215,8 +256,10 @@ export function createHook(root = here, { deadlineMs = 400, rescanMs = 30_000, w
         /* report 自己失败不能影响放行 */
       }
     }
+    let wsChanged = false
     try {
       if (!body || typeof body !== 'object' || Array.isArray(body)) return
+      wsChanged = applyWorkspaceRequest(body, ctx, options)
       const reqModel = ctx?.model || body?.model || ''
       const reqGroup = ctx?.group || ctx?.groupRef || ''
       const decision = decideRequest({ options, agent: ctx?.agent || '', model: reqModel, group: reqGroup })
@@ -228,11 +271,11 @@ export function createHook(root = here, { deadlineMs = 400, rescanMs = 30_000, w
           reason: decision.reason,
         })
         report('skipped', 0)
-        return
+        return wsChanged ? body : undefined
       }
       if (!supported(ctx?.protocol)) {
         report('unavailable', 0)
-        return
+        return wsChanged ? body : undefined
       }
 
       const effectiveOptions =
@@ -242,7 +285,7 @@ export function createHook(root = here, { deadlineMs = 400, rescanMs = 30_000, w
       if (!catalog) {
         // 扫描还没跑完（超时预算）：这次放行，不阻塞 agent 请求。
         report('skipped', 0)
-        return
+        return wsChanged ? body : undefined
       }
       // state.json 每请求读一次（很小的文件），这样在 agent-purge 里换人设立刻生效
       const state = readState()
@@ -256,7 +299,7 @@ export function createHook(root = here, { deadlineMs = 400, rescanMs = 30_000, w
         })
         report('skipped', 0)
         rememberSkip(catalog, picked, ctx)
-        return
+        return wsChanged ? body : undefined
       }
 
       if (decision.action === 'defer') {
@@ -328,7 +371,7 @@ export function createHook(root = here, { deadlineMs = 400, rescanMs = 30_000, w
       return body
     } catch {
       report('invalid', 0)
-      return
+      return wsChanged ? body : undefined
     }
   }
 
