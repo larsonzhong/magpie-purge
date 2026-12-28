@@ -53,6 +53,7 @@ function applyWorkspaceRequest(body, ctx, options) {
         from: route.from,
         to: route.to,
         hits: route.hits,
+        sensitive: route.sensitive || [],
         agent,
         protocol,
       }

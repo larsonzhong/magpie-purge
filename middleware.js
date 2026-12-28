@@ -38,7 +38,7 @@ export function onRequest(body, ctx) {
     if (route && typeof route === 'object' && typeof route.to === 'string' && route.to) {
       const action = route.action === 'observe' ? 'observe' : 'bypass'
       if (action === 'bypass') body.model = route.to
-      logWorkspace(wsOptions, action, {
+      const logInfo = {
         agent: route.agent || '',
         protocol: route.protocol || '',
         from: route.from || '',
@@ -46,7 +46,9 @@ export function onRequest(body, ctx) {
         // observe 只记日志不改 body.model：明确写出未改道，避免把日志里的 to 误读成已路由
         rerouted: action === 'bypass',
         hits: Array.isArray(route.hits) ? route.hits : [],
-      })
+      }
+      if (Array.isArray(route.sensitive) && route.sensitive.length) logInfo.sensitive = route.sensitive
+      logWorkspace(wsOptions, action, logInfo)
     }
     changed = true
   }

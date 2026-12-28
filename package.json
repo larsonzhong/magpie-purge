@@ -90,12 +90,15 @@
         "agents": [],
         "preset": "runappworkspace",
         "cursorTargets": [
-          "group/reverse"
+          "group/reverse",
+          "group/cursor"
         ],
         "reverseModel": "deepseek/deepseek-v4-flash",
         "codeModel": "",
         "minHits": 1,
         "keywords": [],
+        "sensitive": true,
+        "sensitiveWords": [],
         "maxScanChars": 1500000,
         "log": true,
         "strip": true,

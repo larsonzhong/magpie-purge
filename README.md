@@ -160,7 +160,7 @@ magpie plugin options magpie-purge '{"refusalWatch":false}'
 本仓库 `0.9.4`（本地合并版）把原 `workspace-router` 中间件的两件事并进本插件（原独立中间件已注销）：
 
 1. **摘 Claude Code 客户端注入**（默认开）：system 里 `x-anthropic-billing-header:` 块、SDK 身份块、`IMPORTANT: Assist with authorized security testing … defensive use cases.` 段；可配 `systemReminders` / `hookMessages` / `tools` / 自定义 `rules`。
-2. **工作空间画像路由**（默认开）：目标是 `cursor/*` 或 `cursorTargets` 路由组（默认 `["group/reverse"]`）且请求文本命中 RunAppWorkspace 画像（逆向/协议/加密/签名/安全中英文词、钱包银行支付术语、PII 与密钥词等）时，改道 `deepseek/deepseek-v4-flash`，不向 Cursor 发请求；不命中仍走原模型。
+2. **工作空间画像路由**（默认开）：目标是 `cursor/*` 或 `cursorTargets` 路由组（默认 `["group/reverse", "group/cursor"]`）且请求文本命中 RunAppWorkspace 画像（逆向/协议/加密/签名/安全中英文词、钱包银行支付术语、PII 与密钥词等），或命中内置敏感词表（`sensitive`，默认开：jcb 锚点里的复合标识符、`phonepe-smali-repack` 等技能名 token，小写子串匹配）时，改道 `deepseek/deepseek-v4-flash`，不向 Cursor 发请求；不命中仍走原模型。
 
 **为什么分两处执行**：magpie 网关会回滚「hook 改了 model」的请求（并取消该请求的 onResponse），所以：
 
@@ -177,11 +177,13 @@ purge 顶层已有 `mode` / `agents`（人设注入用），所以合并选项�
 | `mode` | `"bypass"` | `bypass` 改路由；`observe` 只记日志；`off` 不路由（摘注入仍按 `strip`） |
 | `agents` | `[]` | 空 = 所有 agent；非空只对列出的 agent 生效（同时管摘注入与路由） |
 | `preset` | `"runappworkspace"` | 内置工作空间画像；`""` 关掉，只剩 `keywords` |
-| `cursorTargets` | `["group/reverse"]` | 算作 Cursor 的路由组；`cursor/` 前缀始终算 |
+| `cursorTargets` | `["group/reverse", "group/cursor"]` | 算作 Cursor 的路由组；`cursor/` 前缀始终算 |
 | `reverseModel` | `"deepseek/deepseek-v4-flash"` | 命中画像后的落点 |
 | `codeModel` | `""` | 未命中时强制落点；空 = 保持原模型 |
 | `minHits` | `1` | 至少命中多少个不同关键词算命中画像 |
 | `keywords` | `[]` | 追加自定义关键词（字面子串，不区分大小写） |
+| `sensitive` | `true` | 内置敏感词表拦截：命中任一即改道，不依赖画像 |
+| `sensitiveWords` | `[]` | 追加自定义敏感词（字面子串，不区分大小写，与内置表并集） |
 | `maxScanChars` | `1500000` | 最多扫描多少字符的请求文本 |
 | `strip` | `true` | 摘 Claude Code 客户端注入 |
 | `systemReminders` | `false` | 摘 `<system-reminder>…</system-reminder>` 整段 |
@@ -201,7 +203,7 @@ magpie plugin options "$P" "$(cat /tmp/purge-options.json)"
 grep -a "workspace-router" ~/Library/Logs/magpie/app.log | tail -5
 ```
 
-- `observe` 日志带 `"rerouted":false`（只记日志，**不会**改 `body.model`，请求仍落到 Cursor）；`bypass` 日志带 `"rerouted":true`。看到 `workspace-router: observe` 且请求返回 Cursor 400（如 `Request blocked`）时，把 `workspaceRouter.mode` 改回 `bypass`。
+- `observe` 日志带 `"rerouted":false`（只记日志，**不会**改 `body.model`，请求仍落到 Cursor）；`bypass` 日志带 `"rerouted":true`。看到 `workspace-router: observe` 且请求返回 Cursor 400（如 `Request blocked`）时，把 `workspaceRouter.mode` 改回 `bypass`。敏感词命中时日志另带 `"sensitive":[...]`（最多 5 条命中词）。
 
 **与人设注入同时开**：`workspaceRouter` 默认开、人设注入由顶层 `mode`（`strict|replace|append`）控制，两者互不冲突。若同时开了 purge 自己的 `routing.active` 路由组定向注入，workspaceRouter 会先把请求改道（provider 变了，可能不再命中定向 target）；建议只开其中一个，或把 `workspaceRouter.mode` 设 `off`/`observe`。
 
@@ -209,7 +211,7 @@ grep -a "workspace-router" ~/Library/Logs/magpie/app.log | tail -5
 
 ```bash
 cd ~/work/tools/magpie-purge
-node --test --test-isolation=none "tests/*.test.mjs"   # 164 项
+node --test --test-isolation=none "tests/*.test.mjs"   # 167 项
 npm pack                                                # 产出 fish-under-sea-magpie-purge-0.9.4.tgz
 rm -rf ~/.config/magpie/custom-plugins/magpie-purge
 mkdir -p ~/.config/magpie/custom-plugins/magpie-purge

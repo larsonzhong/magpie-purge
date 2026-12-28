@@ -77,7 +77,9 @@ test('readWorkspaceOptions 默认值与原 workspace-router 一致，可嵌套�
   assert.equal(d.strip, true)
   assert.equal(d.preset, 'runappworkspace')
   assert.equal(d.reverseModel, DS)
-  assert.deepEqual(d.cursorTargets, ['group/reverse'])
+  assert.deepEqual(d.cursorTargets, ['group/reverse', 'group/cursor'])
+  assert.equal(d.sensitive, true)
+  assert.deepEqual(d.sensitiveWords, [])
   const o = readWorkspaceOptions({ workspaceRouter: { mode: 'observe', strip: false, minHits: 2, agents: ['claude'] } })
   assert.equal(o.mode, 'observe')
   assert.equal(o.strip, false)
@@ -320,4 +322,43 @@ test('planWorkspaceRoute 只判定不改 body.model；stripWorkspaceRequest 幂�
   assert.equal(stripWorkspaceRequest(body, 'anthropic', o), true)
   assert.equal(body.system.length, 0)
   assert.equal(stripWorkspaceRequest(body, 'anthropic', o), false)
+})
+
+test('group/cursor 默认在 cursorTargets：命中画像即改道', async () => {
+  const body = {
+    model: 'group/cursor',
+    system: 'sys',
+    messages: [{ role: 'user', content: '项目 WalletTools smali 资料' }],
+  }
+  const { final } = await run(body, {})
+  assert.equal(final, body)
+  assert.equal(body.model, DS)
+})
+
+test('敏感词命中即改道（不依赖画像）：preset 关掉也能拦', async () => {
+  const cap = captureLogs()
+  try {
+    const body = {
+      model: 'group/cursor',
+      system: 'sys',
+      messages: [{ role: 'user', content: '看一下 ForgotMpinActivity 的流程' }],
+    }
+    const { final } = await run(body, { workspaceRouter: { preset: '' } })
+    assert.equal(final, body)
+    assert.equal(body.model, DS)
+    assert.ok(cap.logs.some((l) => l.includes('workspace-router: bypass') && l.includes('"sensitive":["forgotmpin"]')), '日志应带 sensitive 命中词')
+  } finally { cap.restore() }
+})
+
+test('sensitive:false 关敏感词；sensitiveWords 追加自定义词', () => {
+  const off = readWorkspaceOptions({ workspaceRouter: { preset: '', sensitive: false } })
+  const body = { model: 'group/cursor', messages: [{ role: 'user', content: 'ForgotMpinActivity' }] }
+  assert.equal(planWorkspaceRoute(body, 'anthropic', off, 'claude'), null)
+
+  const on = readWorkspaceOptions({ workspaceRouter: { preset: '', sensitiveWords: ['MySecretToken'] } })
+  const body2 = { model: 'group/cursor', messages: [{ role: 'user', content: '这里带 mysecrettoken 字样' }] }
+  const route = planWorkspaceRoute(body2, 'anthropic', on, 'claude')
+  assert.equal(route.to, DS)
+  assert.equal(route.matched, true)
+  assert.deepEqual(route.sensitive, ['mysecrettoken'])
 })
