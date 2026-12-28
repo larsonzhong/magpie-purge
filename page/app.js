@@ -310,14 +310,26 @@
     if (!pendingSave || !bridge?.options?.set) return
     // 记住这一轮自己刚写下去的键：宿主回包只用来「补全它规范化的字段」，
     // 不许它把我们刚设的值盖回去——否则「选了模式又被换回」会反复发生。
+    //
+    // 写回前先取宿主最新的整份 options 再合并：页面只拥有自己改过的键（sent），
+    // 不能拿页面启动时的旧快照整份覆盖——否则页面开着期间由别的入口改的键
+    // （例如 workspaceRouter.mode）会被静默盖回旧值或整个丢掉。
     const sent = { ...(pendingSave || {}) }
-    const body = { ...options }
     pendingSave = null
+    let fresh = null
+    try {
+      fresh = await bridge.options?.get?.()
+    } catch {
+      fresh = null
+    }
+    if (!fresh || typeof fresh !== 'object' || Array.isArray(fresh)) fresh = { ...options }
+    const body = { ...fresh, ...sent }
     try {
       const saved = await bridge.options.set(body)
       if (saved && typeof saved === 'object') {
         const merged = { ...body, ...saved }
         for (const key of Object.keys(sent)) merged[key] = body[key]
+        if (pendingSave) Object.assign(merged, pendingSave)
         options = merged
       }
     } catch (error) {

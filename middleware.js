@@ -43,6 +43,8 @@ export function onRequest(body, ctx) {
         protocol: route.protocol || '',
         from: route.from || '',
         to: route.to,
+        // observe 只记日志不改 body.model：明确写出未改道，避免把日志里的 to 误读成已路由
+        rerouted: action === 'bypass',
         hits: Array.isArray(route.hits) ? route.hits : [],
       })
     }

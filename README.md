@@ -144,6 +144,17 @@ magpie plugin options magpie-purge '{"stripThink":false}'
 magpie plugin options magpie-purge '{"refusalWatch":false}'
 ```
 
+> **注意：`magpie plugin options <name> <json>` 是整份替换，不是合并。** 上面只适用于还没设过别的键的插件；一旦 options 里已有 `enabled` / `mode` / `workspaceRouter` 等键，直接传半份 JSON 会把其余键清掉。改单个键要先读出整份、改完再整份写回：
+>
+> ```bash
+> P=~/.config/magpie/custom-plugins/magpie-purge
+> magpie plugin options "$P" > /tmp/purge-options.json
+> python3 -c "import json;p='/tmp/purge-options.json';o=json.load(open(p));o['stripThink']=False;json.dump(o,open(p,'w'))"
+> magpie plugin options "$P" "$(cat /tmp/purge-options.json)"
+> ```
+>
+> 插件页保存（`bridge.options.set`）已改为「先读宿主最新整份 options，再合并本页改过的键」，不再用页面启动时的旧快照整份覆盖。
+
 ## 🔀 本地合并版：workspace-router（摘注入 + 工作空间路由）
 
 本仓库 `0.9.4`（本地合并版）把原 `workspace-router` 中间件的两件事并进本插件（原独立中间件已注销）：
@@ -182,10 +193,15 @@ purge 顶层已有 `mode` / `agents`（人设注入用），所以合并选项�
 
 ```bash
 P=~/.config/magpie/custom-plugins/magpie-purge
-magpie plugin options "$P" '{"mode":"replace","workspaceRouter":{"stripLog":true}}'
+# 先读出整份 options，再改 workspaceRouter（options 是整份替换，只传半份会清掉 enabled/mode 等键）
+magpie plugin options "$P" > /tmp/purge-options.json
+python3 -c "import json;p='/tmp/purge-options.json';o=json.load(open(p));o['workspaceRouter']={**o.get('workspaceRouter',{}),'stripLog':True};json.dump(o,open(p,'w'))"
+magpie plugin options "$P" "$(cat /tmp/purge-options.json)"
 # 验证：返回 model=deepseek/deepseek-v4-flash，app.log 同请求有 strip 与 bypass
 grep -a "workspace-router" ~/Library/Logs/magpie/app.log | tail -5
 ```
+
+- `observe` 日志带 `"rerouted":false`（只记日志，**不会**改 `body.model`，请求仍落到 Cursor）；`bypass` 日志带 `"rerouted":true`。看到 `workspace-router: observe` 且请求返回 Cursor 400（如 `Request blocked`）时，把 `workspaceRouter.mode` 改回 `bypass`。
 
 **与人设注入同时开**：`workspaceRouter` 默认开、人设注入由顶层 `mode`（`strict|replace|append`）控制，两者互不冲突。若同时开了 purge 自己的 `routing.active` 路由组定向注入，workspaceRouter 会先把请求改道（provider 变了，可能不再命中定向 target）；建议只开其中一个，或把 `workspaceRouter.mode` 设 `off`/`observe`。
 

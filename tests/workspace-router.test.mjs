@@ -108,6 +108,7 @@ test('anthropic：hook 摘注入并只挂路由标记，middleware 落地 model 
     assert.equal(body.system[0].text, '正文')
     assert.equal(body.system[1].text, '项目 WalletTools smali 资料')
     assert.ok(cap.logs.some((l) => l.includes('workspace-router: bypass')))
+    assert.ok(cap.logs.some((l) => l.includes('"rerouted":true')), 'bypass 日志应写明已改道')
   } finally { cap.restore() }
 })
 
@@ -302,7 +303,7 @@ test('observe 只记日志不改模型', async () => {
     assert.equal(final, body)
     assert.equal(body.model, 'group/reverse')
     assert.equal(Object.prototype.hasOwnProperty.call(body, WS_ROUTE_KEY), false)
-    assert.ok(cap.logs.some((l) => l.includes('workspace-router: observe')))
+    assert.ok(cap.logs.some((l) => l.includes('workspace-router: observe') && l.includes('"rerouted":false')), 'observe 日志应写明未改道')
   } finally { cap.restore() }
 })
 
