@@ -161,7 +161,7 @@ magpie plugin options magpie-purge '{"refusalWatch":false}'
 
 1. **摘 Claude Code 客户端注入**（默认开）：system 里 `x-anthropic-billing-header:` 块、SDK 身份块、`IMPORTANT: Assist with authorized security testing … defensive use cases.` 段；可配 `systemReminders` / `hookMessages` / `tools` / 自定义 `rules`。
 2. **工作空间画像路由**（默认开）：目标是 `cursor/*` 或 `cursorTargets` 路由组（默认 `["group/reverse", "group/cursor"]`）且请求文本命中 RunAppWorkspace 画像（逆向/协议/加密/签名/安全中英文词、钱包银行支付术语、PII 与密钥词等），或命中内置敏感词表（`sensitive`，默认开：jcb 锚点复合标识符、文档脱敏拿掉的原类名/包名/旧技能名、官方钱包和银行包名，小写子串匹配）时，改道 `deepseek/deepseek-v4-flash`，不向 Cursor 发请求；不命中仍走原模型。
-3. **请求正文脱敏**（`desensitize`，默认开）：路由判定之后，把请求里的文档脱敏原词、官方包名、钱包品牌、抓包路径换成通用说法，并用正则盖掉邀请码、手机号、JWT、Bearer/Basic 口令、代理 URL 里的账号密码，以及 `LOGIN_PASSWORD` / `LOGIN_PHONE` / `INVITE_CODE` / `LOGIN_DEVICE_ID` 这类赋值（如 `DexGuard` → `运行时混淆`）。先判定再改写，避免改写后敏感词消失、改道接不住。`desensitize: false` 可关。不改工具定义（网关会因 `tools` 变化丢掉整次改写）。不改 `password` / `username` / `login` 这类过宽词。
+3. **请求正文脱敏**（`desensitize`，默认开）：路由判定之后，把请求里的文档脱敏原词、官方包名、钱包品牌、抓包路径换成通用说法，并用正则盖掉邀请码、手机号、JWT、Bearer/Basic 口令、代理 URL 里的账号密码，以及 `LOGIN_PASSWORD` / `LOGIN_PHONE` / `INVITE_CODE` / `LOGIN_DEVICE_ID` 这类赋值（如 `DexGuard` → `运行时混淆`）。先判定再改写，避免改写后敏感词消失、改道接不住。`desensitize: false` 可关。不改工具定义（网关会因 `tools` 变化丢掉整次改写）。不改 `password` / `username` / `login` 这类过宽词。改写生效时 app.log 另写一行 `workspace-router: desensitize`（`changed`/`fields`/`texts`/`termHits`/`termsHit`/`regex` 统计，不含原文），`desenseLog: false` 可关。
 
 **为什么分两处执行**：magpie 网关会回滚「hook 改了 model」的请求（并取消该请求的 onResponse），所以：
 
@@ -186,6 +186,7 @@ purge 顶层已有 `mode` / `agents`（人设注入用），所以合并选项�
 | `sensitive` | `true` | 内置敏感词表拦截：命中任一即改道，不依赖画像 |
 | `sensitiveWords` | `[]` | 追加自定义敏感词（字面子串，不区分大小写，与内置表并集） |
 | `desensitize` | `true` | 路由判定后改写请求正文：文档脱敏原词换成通用说法 |
+| `desenseLog` | `true` | 脱敏改写后写一行 `workspace-router: desensitize`（命中条数、命中词、正则类别）到 app.log |
 | `maxScanChars` | `1500000` | 最多扫描多少字符的请求文本 |
 | `strip` | `true` | 摘 Claude Code 客户端注入 |
 | `systemReminders` | `false` | 摘 `<system-reminder>…</system-reminder>` 整段 |
@@ -213,7 +214,7 @@ grep -a "workspace-router" ~/Library/Logs/magpie/app.log | tail -5
 
 ```bash
 cd ~/work/tools/magpie-purge
-node --test --test-isolation=none "tests/*.test.mjs"   # 167 项
+node --test --test-isolation=none "tests/*.test.mjs"   # 178 项
 npm pack                                                # 产出 fish-under-sea-magpie-purge-0.9.4.tgz
 rm -rf ~/.config/magpie/custom-plugins/magpie-purge
 mkdir -p ~/.config/magpie/custom-plugins/magpie-purge

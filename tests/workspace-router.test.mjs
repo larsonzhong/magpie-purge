@@ -10,6 +10,7 @@ import { after, test } from 'node:test'
 import { createHook } from '../hooks.js'
 import * as middleware from '../middleware.js'
 import {
+  WS_DESENSE_KEY,
   WS_ROUTE_KEY,
   WS_STRIP_KEY,
   defaultWorkspaceOptions,
@@ -515,6 +516,38 @@ test('sensitive:false 关敏感词；sensitiveWords 追加自定义词', () => {
   assert.equal(route.to, DS)
   assert.equal(route.matched, true)
   assert.deepEqual(route.sensitive, ['mysecrettoken'])
+})
+
+test('desensitize 统计写 workspace-router: desensitize 日志，临时键不泄露', async () => {
+  const cap = captureLogs()
+  try {
+    const body = {
+      model: 'group/reverse',
+      messages: [{ role: 'user', content: 'org.lange.watch LOGIN_PASSWORD="test-pass" 邀请码 AB12CD' }],
+    }
+    const { final } = await run(body, {})
+    assert.equal(final, body)
+    assert.equal(Object.prototype.hasOwnProperty.call(body, WS_DESENSE_KEY), false)
+    const line = cap.logs.find((l) => l.includes('workspace-router: desensitize'))
+    assert.ok(line, '应有 desensitize 日志')
+    const info = JSON.parse(line.slice(line.indexOf('{')))
+    assert.equal(info.changed, true)
+    assert.deepEqual(info.fields, ['messages'])
+    assert.ok(info.termHits >= 1)
+    assert.ok(info.termsHit.includes('org.lange.watch'))
+    assert.ok(info.regex.kvQuoted >= 1)
+    assert.ok(info.regex.invite >= 1)
+  } finally { cap.restore() }
+})
+
+test('desensitize 统计：未命中不改正文也不挂日志键', () => {
+  const o = readWorkspaceOptions({})
+  const stats = { fields: [], texts: 0, termHits: 0, termsHit: [], regex: {} }
+  const body = { model: 'group/reverse', messages: [{ role: 'user', content: '普通文本' }] }
+  assert.equal(desensitizeWorkspaceRequest(body, o, stats), false)
+  assert.equal(stats.texts, 0)
+  assert.equal(stats.termHits, 0)
+  assert.deepEqual(stats.regex, {})
 })
 
 test('脱敏不改工具定义，避免网关因 tools 变化丢掉整次改写', () => {

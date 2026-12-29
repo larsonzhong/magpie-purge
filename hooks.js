@@ -20,7 +20,7 @@ import { LIMITS, frontmatter } from './lib/inventory.mjs'
 import { ensurePaths, loadCatalog, ownOptions, sync } from './lib/state.mjs'
 import { appendRoutingTrace } from './lib/topology.mjs'
 import { createStreamStripper, looksLikeRefusal, replyText, streamSlots, stripLeadingThink, stripThinkInPlace } from './lib/response.mjs'
-import { WS_ROUTE_KEY, WS_STRIP_KEY, desensitizeWorkspaceRequest, planWorkspaceRoute, readWorkspaceOptions, stripWorkspaceRequest } from './lib/workspace-router.mjs'
+import { WS_DESENSE_KEY, WS_ROUTE_KEY, WS_STRIP_KEY, desensitizeWorkspaceRequest, planWorkspaceRoute, readWorkspaceOptions, stripWorkspaceRequest } from './lib/workspace-router.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -60,7 +60,24 @@ function applyWorkspaceRequest(body, ctx, options) {
       }
       changed = true
     }
-    if (desensitizeWorkspaceRequest(body, o)) changed = true
+    if (o.desensitize !== false) {
+      const stats = { fields: [], texts: 0, termHits: 0, termsHit: [], regex: {} }
+      if (desensitizeWorkspaceRequest(body, o, stats)) changed = true
+      if (stats.texts > 0) {
+        // 统计结果交给 middleware 写 app.log（hooks 的 console.log 不进 app.log）。
+        body[WS_DESENSE_KEY] = {
+          agent,
+          protocol,
+          changed: true,
+          fields: stats.fields,
+          texts: stats.texts,
+          termHits: stats.termHits,
+          termsHit: stats.termsHit,
+          regex: stats.regex,
+        }
+        changed = true
+      }
+    }
     return changed
   } catch {
     return false

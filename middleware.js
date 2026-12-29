@@ -11,7 +11,7 @@
 
 import { rewrite, supported } from './lib/rewrite.mjs'
 import { PENDING_KEY, matchProviderTarget } from './lib/routing.mjs'
-import { WS_ROUTE_KEY, WS_STRIP_KEY, logWorkspace, readWorkspaceOptions } from './lib/workspace-router.mjs'
+import { WS_DESENSE_KEY, WS_ROUTE_KEY, WS_STRIP_KEY, logWorkspace, readWorkspaceOptions } from './lib/workspace-router.mjs'
 
 export function onRequest(body, ctx) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return
@@ -49,6 +49,25 @@ export function onRequest(body, ctx) {
       }
       if (Array.isArray(route.sensitive) && route.sensitive.length) logInfo.sensitive = route.sensitive
       logWorkspace(wsOptions, action, logInfo)
+    }
+    changed = true
+  }
+
+  if (Object.prototype.hasOwnProperty.call(body, WS_DESENSE_KEY)) {
+    const info = body[WS_DESENSE_KEY]
+    delete body[WS_DESENSE_KEY]
+    if (wsOptions.desenseLog && info && typeof info === 'object') {
+      const logInfo = {
+        agent: info.agent || '',
+        protocol: info.protocol || '',
+        changed: info.changed === true,
+        fields: Array.isArray(info.fields) ? info.fields : [],
+        texts: info.texts || 0,
+        termHits: info.termHits || 0,
+      }
+      if (Array.isArray(info.termsHit) && info.termsHit.length) logInfo.termsHit = info.termsHit
+      if (info.regex && typeof info.regex === 'object' && Object.keys(info.regex).length) logInfo.regex = info.regex
+      logWorkspace(wsOptions, 'desensitize', logInfo)
     }
     changed = true
   }
