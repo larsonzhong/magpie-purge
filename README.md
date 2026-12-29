@@ -215,18 +215,16 @@ grep -a "workspace-router" ~/Library/Logs/magpie/app.log | tail -5
 
 ```bash
 cd ~/work/tools/magpie-purge
-node --test --test-isolation=none "tests/*.test.mjs"   # 182 项
+node --test --test-isolation=none "tests/*.test.mjs"   # 183 项
 npm pack                                                # 产出 fish-under-sea-magpie-purge-0.9.4.tgz
-rm -rf ~/.config/magpie/custom-plugins/magpie-purge
-mkdir -p ~/.config/magpie/custom-plugins/magpie-purge
-tar -xzf fish-under-sea-magpie-purge-*.tgz -C ~/.config/magpie/custom-plugins/magpie-purge --strip-components=1
-# 先移除 npm 版，避免两个 purge 钩子/中间件同时生效
-magpie plugin rm @fish-under-sea/magpie-purge@latest
-magpie plugin add --yes ~/.config/magpie/custom-plugins/magpie-purge
-magpie plugin off ~/.config/magpie/custom-plugins/magpie-purge
-magpie plugin on  ~/.config/magpie/custom-plugins/magpie-purge   # 替换文件后强制重载插件宿主
+D=~/.config/magpie/custom-plugins/magpie-purge
+tar -xzf fish-under-sea-magpie-purge-*.tgz -C "$D" --strip-components=1   # 直接覆盖，保留 plugins.json 里的 options
+magpie plugin off "$D"; magpie plugin on "$D"          # 强制重载插件宿主
 ```
 
+- 只有首次安装（或从 npm 版迁移，先 `magpie plugin rm @fish-under-sea/magpie-purge@latest`）才用 `magpie plugin add --yes <路径>`；已装插件重装**不要** `plugin rm` + `plugin add`（会丢 options），tar 覆盖 + `off/on` 即可。
+- 只改 `lib/workspace-router.mjs` 时可只 `cp` 该文件到 `$D/lib/`（先 `diff -rq lib "$D/lib"` 确认其余一致，`shasum -a 256` 核对同哈希），再 `magpie plugin off/on "$D"` 重载。
+- 跑单测会改写源码仓 `page/catalog.json`（自动生成本机路径）；提交前 `git checkout -- page/catalog.json` 还原，不要提交。
 - 插件检查会对随包的 22 份红队技能报警（`curl … | sh` 下载命令样例），这是上游原文，需要 `--yes`。
 - 换路径/换包后如 `~/.magpie/purge/catalog.json` 里还记着旧 `source.root`，会报「来源里还没有人设」；删掉该缓存文件或把 `refreshAt` 改一次让它重扫。
 - 页面快照的 `plan.ready` 修复：落盘 `catalog.json` 的条目正文本来就是空的（防 Defender 误判），不再按 `text` 判可用，人设由注入时按 `source.root/rel` 现读。
