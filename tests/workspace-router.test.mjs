@@ -20,6 +20,7 @@ import {
   stripWorkspaceRequest,
   desensitizeWorkspaceRequest,
 } from '../lib/workspace-router.mjs'
+import { PENDING_KEY } from '../lib/routing.mjs'
 
 const BILL = 'x-anthropic-billing-header: cc_version=2.1.347; cc_entrypoint=cli;'
 const SDK = "You are a Claude agent, built on Anthropic's Claude Agent SDK."
@@ -593,6 +594,7 @@ test('desensitize 统计写 workspace-router: desensitize 日志，临时键不�
       model: 'group/reverse',
       messages: [{ role: 'user', content: 'EasyPaisa LOGIN_PASSWORD="test-pass" 邀请码 AB12CD' }],
     }
+    const original = body.messages[0].content
     const { final } = await run(body, {})
     assert.equal(final, body)
     assert.equal(Object.prototype.hasOwnProperty.call(body, WS_DESENSE_KEY), false)
@@ -605,6 +607,30 @@ test('desensitize 统计写 workspace-router: desensitize 日志，临时键不�
     assert.ok(info.termsHit.includes('EasyPaisa'))
     assert.ok(info.regex.kvQuoted >= 1)
     assert.ok(info.regex.invite >= 1)
+    assert.equal(info.body.model, 'group/reverse')
+    assert.equal(info.body.messages[0].content, body.messages[0].content)
+    assert.notEqual(info.body.messages[0].content, original)
+    for (const k of Object.keys(info.body)) assert.ok(!k.startsWith('__magpie_'), k)
+  } finally { cap.restore() }
+})
+
+test('desensitize 日志 body 快照排除内部临时键', () => {
+  const cap = captureLogs()
+  try {
+    const body = {
+      model: 'group/reverse',
+      messages: [{ role: 'user', content: '已脱敏正文' }],
+      [WS_DESENSE_KEY]: { agent: 'claude', protocol: 'anthropic', changed: true, fields: ['messages'], texts: 1, termHits: 0, termsHit: [], regex: {} },
+      [WS_STRIP_KEY]: { agent: 'claude', protocol: 'anthropic' },
+      [WS_ROUTE_KEY]: { action: 'bypass', from: 'group/reverse', to: DS, hits: [], agent: 'claude', protocol: 'anthropic' },
+      [PENDING_KEY]: { text: '人设正文', mode: 'append', targets: [] },
+    }
+    middleware.onRequest(body, { options: {} })
+    const line = cap.logs.find((l) => l.includes('workspace-router: desensitize'))
+    assert.ok(line, '应有 desensitize 日志')
+    const info = JSON.parse(line.slice(line.indexOf('{')))
+    assert.deepEqual(info.body, { model: DS, messages: [{ role: 'user', content: '已脱敏正文' }] })
+    assert.equal(JSON.stringify(info.body).includes('__magpie_'), false)
   } finally { cap.restore() }
 })
 

@@ -67,6 +67,13 @@ export function onRequest(body, ctx) {
       }
       if (Array.isArray(info.termsHit) && info.termsHit.length) logInfo.termsHit = info.termsHit
       if (info.regex && typeof info.regex === 'object' && Object.keys(info.regex).length) logInfo.regex = info.regex
+      // 脱敏后的实际请求体（去掉内部临时键），便于核对模型真正收到的内容
+      const snapshot = {}
+      for (const key of Object.keys(body)) {
+        if (key === PENDING_KEY || key === WS_STRIP_KEY || key === WS_ROUTE_KEY || key === WS_DESENSE_KEY) continue
+        snapshot[key] = body[key]
+      }
+      logInfo.body = snapshot
       logWorkspace(wsOptions, 'desensitize', logInfo)
     }
     changed = true

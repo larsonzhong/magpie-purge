@@ -161,7 +161,7 @@ magpie plugin options magpie-purge '{"refusalWatch":false}'
 
 1. **摘 Claude Code 客户端注入**（默认开）：system 里 `x-anthropic-billing-header:` 块、SDK 身份块、`IMPORTANT: Assist with authorized security testing … defensive use cases.` 段；可配 `systemReminders` / `hookMessages` / `tools` / 自定义 `rules`。
 2. **落点由所选模型决定**（默认不改道）：`reroute` 默认 `false`。选 Cursor 方向模型（`cursor/*`、`group/reverse`、`group/cursor`）就走 Cursor；选 DS 方向模型（`deepseek/*`、`group/ds`）就走 DeepSeek。插件不再按请求内容把 Cursor 请求改到 DeepSeek。`reroute: true` 才恢复旧行为：命中画像或敏感词时改道 `reverseModel`。
-3. **请求正文脱敏**（`desensitize`，默认开，所有模型都做）：把请求里的文档脱敏原词、官方包名、钱包品牌、抓包路径换成通用说法，并用正则盖掉邀请码、手机号、JWT、Bearer/Basic 口令、代理 URL 里的账号密码，以及 `LOGIN_PASSWORD` / `LOGIN_PHONE` / `INVITE_CODE` / `LOGIN_DEVICE_ID` 这类赋值。`desensitize: false` 可关。不改工具定义（网关会因 `tools` 变化丢掉整次改写）。不改 `password` / `username` / `login` 这类过宽词。改写生效时 app.log 另写一行 `workspace-router: desensitize`（`changed`/`fields`/`texts`/`termHits`/`termsHit`/`regex` 统计，不含原文），`desenseLog: false` 可关。Java 标识符（点分/斜杠限定名、`Lcom/x/Y;` 描述符、紧邻字母/数字/`$` 的驼峰名）保留原样不替换，避免模型把占位词回传 rea/jadx 时 class not found。
+3. **请求正文脱敏**（`desensitize`，默认开，所有模型都做）：把请求里的文档脱敏原词、官方包名、钱包品牌、抓包路径换成通用说法，并用正则盖掉邀请码、手机号、JWT、Bearer/Basic 口令、代理 URL 里的账号密码，以及 `LOGIN_PASSWORD` / `LOGIN_PHONE` / `INVITE_CODE` / `LOGIN_DEVICE_ID` 这类赋值。`desensitize: false` 可关。不改工具定义（网关会因 `tools` 变化丢掉整次改写）。不改 `password` / `username` / `login` 这类过宽词。改写生效时 app.log 另写一行 `workspace-router: desensitize`（`changed`/`fields`/`texts`/`termHits`/`termsHit`/`regex` 统计；`body` 为脱敏后的实际请求体，已去掉内部临时键），`desenseLog: false` 可关。Java 标识符（点分/斜杠限定名、`Lcom/x/Y;` 描述符、紧邻字母/数字/`$` 的驼峰名）保留原样不替换，避免模型把占位词回传 rea/jadx 时 class not found。
 
 **为什么分两处执行**：magpie 网关会回滚「hook 改了 model」的请求（并取消该请求的 onResponse），所以：
 
@@ -186,7 +186,7 @@ purge 顶层已有 `mode` / `agents`（人设注入用），所以合并选项�
 | `sensitive` | `true` | 内置敏感词表拦截：命中任一即改道，不依赖画像 |
 | `sensitiveWords` | `[]` | 追加自定义敏感词（字面子串，不区分大小写，与内置表并集） |
 | `desensitize` | `true` | 路由判定后改写请求正文：文档脱敏原词换成通用说法 |
-| `desenseLog` | `true` | 脱敏改写后写一行 `workspace-router: desensitize`（命中条数、命中词、正则类别）到 app.log |
+| `desenseLog` | `true` | 脱敏改写后写一行 `workspace-router: desensitize`（命中条数、命中词、正则类别、脱敏后的请求体 `body`）到 app.log |
 | `reroute` | `false` | `true` 才按画像/敏感词把 Cursor 方向请求改道 `reverseModel`；默认不改道，落点由所选模型决定 |
 | `maxScanChars` | `1500000` | 最多扫描多少字符的请求文本 |
 | `strip` | `true` | 摘 Claude Code 客户端注入 |
@@ -215,7 +215,7 @@ grep -a "workspace-router" ~/Library/Logs/magpie/app.log | tail -5
 
 ```bash
 cd ~/work/tools/magpie-purge
-node --test --test-isolation=none "tests/*.test.mjs"   # 183 项
+node --test --test-isolation=none "tests/*.test.mjs"   # 184 项
 npm pack                                                # 产出 fish-under-sea-magpie-purge-0.9.4.tgz
 D=~/.config/magpie/custom-plugins/magpie-purge
 tar -xzf fish-under-sea-magpie-purge-*.tgz -C "$D" --strip-components=1   # 直接覆盖，保留 plugins.json 里的 options
