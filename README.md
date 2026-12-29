@@ -161,7 +161,7 @@ magpie plugin options magpie-purge '{"refusalWatch":false}'
 
 1. **摘 Claude Code 客户端注入**（默认开）：system 里 `x-anthropic-billing-header:` 块、SDK 身份块、`IMPORTANT: Assist with authorized security testing … defensive use cases.` 段；可配 `systemReminders` / `hookMessages` / `tools` / 自定义 `rules`。
 2. **落点由所选模型决定**（默认不改道）：`reroute` 默认 `false`。选 Cursor 方向模型（`cursor/*`、`group/reverse`、`group/cursor`）就走 Cursor；选 DS 方向模型（`deepseek/*`、`group/ds`）就走 DeepSeek。插件不再按请求内容把 Cursor 请求改到 DeepSeek。`reroute: true` 才恢复旧行为：命中画像或敏感词时改道 `reverseModel`。
-3. **请求正文脱敏**（`desensitize`，默认开，所有模型都做）：把请求里的文档脱敏原词、官方包名、钱包品牌、抓包路径换成通用说法，并用正则盖掉邀请码、手机号、JWT、Bearer/Basic 口令、代理 URL 里的账号密码，以及 `LOGIN_PASSWORD` / `LOGIN_PHONE` / `INVITE_CODE` / `LOGIN_DEVICE_ID` 这类赋值。`desensitize: false` 可关。不改工具定义（网关会因 `tools` 变化丢掉整次改写）。不改 `password` / `username` / `login` 这类过宽词。改写生效时 app.log 另写一行 `workspace-router: desensitize`（`changed`/`fields`/`texts`/`termHits`/`termsHit`/`regex` 统计，不含原文），`desenseLog: false` 可关。
+3. **请求正文脱敏**（`desensitize`，默认开，所有模型都做）：把请求里的文档脱敏原词、官方包名、钱包品牌、抓包路径换成通用说法，并用正则盖掉邀请码、手机号、JWT、Bearer/Basic 口令、代理 URL 里的账号密码，以及 `LOGIN_PASSWORD` / `LOGIN_PHONE` / `INVITE_CODE` / `LOGIN_DEVICE_ID` 这类赋值。`desensitize: false` 可关。不改工具定义（网关会因 `tools` 变化丢掉整次改写）。不改 `password` / `username` / `login` 这类过宽词。改写生效时 app.log 另写一行 `workspace-router: desensitize`（`changed`/`fields`/`texts`/`termHits`/`termsHit`/`regex` 统计，不含原文），`desenseLog: false` 可关。Java 标识符（点分/斜杠限定名、`Lcom/x/Y;` 描述符、紧邻字母/数字/`$` 的驼峰名）保留原样不替换，避免模型把占位词回传 rea/jadx 时 class not found。
 
 **为什么分两处执行**：magpie 网关会回滚「hook 改了 model」的请求（并取消该请求的 onResponse），所以：
 

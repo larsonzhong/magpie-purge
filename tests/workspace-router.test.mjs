@@ -393,11 +393,13 @@ test('脱敏改写正文，原词不再出现在请求里（默认不改道）',
   const text = JSON.stringify(body)
   assert.equal(text.includes('DexGuard'), false)
   assert.equal(text.includes('PlayIntegrityUtil'), false)
-  assert.equal(text.includes('com.ibm.jazzcashmerchant'), false)
+  // Java 限定名（包名/类名）保留原样，不替换
+  assert.equal(text.includes('com.ibm.jazzcashmerchant'), true)
   assert.equal(text.includes('ForgotMpinActivity'), false)
   assert.equal(text.includes('运行时混淆'), true)
   assert.equal(text.includes('完整性工具类'), true)
-  assert.equal(text.includes('目标钱包商户包名'), true)
+  // 24A 点分限定名保留原样，对应占位词不再出现
+  assert.equal(text.includes('目标钱包商户包名'), false)
   assert.equal(text.toLowerCase().includes('jcb'), false)
   assert.equal(text.includes('重置页'), true)
 })
@@ -447,15 +449,22 @@ test('官方包名、钱包名、抓包路径脱敏后不再出现', () => {
   ]
   for (const sample of samples) {
     const body = { messages: [{ role: 'user', content: 'see ' + sample }] }
-    assert.equal(desensitizeWorkspaceRequest(body, o), true, sample)
-    assert.equal(body.messages[0].content.toLowerCase().includes(sample.toLowerCase()), false, sample)
+    if (/^[A-Za-z_$][A-Za-z0-9_$]*([./][A-Za-z_$][A-Za-z0-9_$]*)+$/.test(sample)) {
+      // Java 标识符（包名/类名等限定名）保留原样，不脱敏
+      assert.equal(desensitizeWorkspaceRequest(body, o), false, sample)
+      assert.equal(body.messages[0].content, 'see ' + sample, sample)
+    } else {
+      assert.equal(desensitizeWorkspaceRequest(body, o), true, sample)
+      assert.equal(body.messages[0].content.toLowerCase().includes(sample.toLowerCase()), false, sample)
+    }
   }
   const routed = { model: 'group/cursor', messages: [{ role: 'user', content: 'see EasyPaisa pk.com.telenor.phoenix' }] }
   const route = planWorkspaceRoute(routed, 'anthropic', o, 'claude')
   assert.ok(route && route.matched)
   assert.equal(desensitizeWorkspaceRequest(routed, o), true)
   assert.equal(routed.messages[0].content.includes('EasyPaisa'), false)
-  assert.equal(routed.messages[0].content.includes('pk.com.telenor.phoenix'), false)
+  // 含 3 段点分的限定名属于 Java 标识符，保留原样
+  assert.equal(routed.messages[0].content.includes('pk.com.telenor.phoenix'), true)
   const leak = {
     messages: [{ role: 'user', content: '邀请码 `Ab12CdEf` 手机 +92 300****000 以及 03990000000 password username login' }],
   }
@@ -537,15 +546,15 @@ test('DS 方向请求也脱敏，但不改 model', async () => {
     for (const model of ['group/ds', 'deepseek/deepseek-chat']) {
       const body = {
         model,
-        system: [{ type: 'text', text: BILL }, { type: 'text', text: 'see org.lange.watch' }],
-        messages: [{ role: 'user', content: 'org.lange.watch LOGIN_PASSWORD="topsecret123"' }],
+        system: [{ type: 'text', text: BILL }, { type: 'text', text: 'see EasyPaisa' }],
+        messages: [{ role: 'user', content: 'EasyPaisa LOGIN_PASSWORD="topsecret123"' }],
       }
       const { final } = await run(body, {})
       assert.equal(final, body, model)
       assert.equal(body.model, model)
       assert.equal(body.system.length, 1, model)
-      assert.equal(body.system[0].text.includes('org.lange.watch'), false, model)
-      assert.equal(body.messages[0].content.includes('org.lange.watch'), false, model)
+      assert.equal(body.system[0].text.includes('EasyPaisa'), false, model)
+      assert.equal(body.messages[0].content.includes('EasyPaisa'), false, model)
       assert.equal(body.messages[0].content.includes('topsecret123'), false, model)
     }
     assert.ok(cap.logs.some((l) => l.includes('workspace-router: desensitize')), 'DS 方向也应写脱敏日志')
@@ -557,12 +566,12 @@ test('cursor 方向默认只脱敏不改道', async () => {
   const body = {
     model: 'cursor/grok-4.6',
     system: 'sys',
-    messages: [{ role: 'user', content: 'check org.lange.watch LOGIN_PASSWORD="topsecret123"' }],
+    messages: [{ role: 'user', content: 'check EasyPaisa LOGIN_PASSWORD="topsecret123"' }],
   }
   const { final } = await run(body, {})
   assert.equal(final, body)
   assert.equal(body.model, 'cursor/grok-4.6')
-  assert.equal(body.messages[0].content.includes('org.lange.watch'), false)
+  assert.equal(body.messages[0].content.includes('EasyPaisa'), false)
   assert.equal(body.messages[0].content.includes('topsecret123'), false)
 })
 
@@ -582,7 +591,7 @@ test('desensitize 统计写 workspace-router: desensitize 日志，临时键不�
   try {
     const body = {
       model: 'group/reverse',
-      messages: [{ role: 'user', content: 'org.lange.watch LOGIN_PASSWORD="test-pass" 邀请码 AB12CD' }],
+      messages: [{ role: 'user', content: 'EasyPaisa LOGIN_PASSWORD="test-pass" 邀请码 AB12CD' }],
     }
     const { final } = await run(body, {})
     assert.equal(final, body)
@@ -593,7 +602,7 @@ test('desensitize 统计写 workspace-router: desensitize 日志，临时键不�
     assert.equal(info.changed, true)
     assert.deepEqual(info.fields, ['messages'])
     assert.ok(info.termHits >= 1)
-    assert.ok(info.termsHit.includes('org.lange.watch'))
+    assert.ok(info.termsHit.includes('EasyPaisa'))
     assert.ok(info.regex.kvQuoted >= 1)
     assert.ok(info.regex.invite >= 1)
   } finally { cap.restore() }
@@ -612,11 +621,11 @@ test('desensitize 统计：未命中不改正文也不挂日志键', () => {
 test('脱敏不改工具定义，避免网关因 tools 变化丢掉整次改写', () => {
   const o = readWorkspaceOptions({})
   const body = {
-    messages: [{ role: 'user', content: 'see d1a6nbwk78otoo.cloudfront.net' }],
+    messages: [{ role: 'user', content: 'see EasyPaisa' }],
     tools: [{ name: 'Bash', description: 'inspect d1a6nbwk78otoo.cloudfront.net', input_schema: { type: 'object', properties: {} } }],
   }
   assert.equal(desensitizeWorkspaceRequest(body, o), true)
-  assert.equal(body.messages[0].content.includes('d1a6nbwk78otoo.cloudfront.net'), false)
+  assert.equal(body.messages[0].content.includes('EasyPaisa'), false)
   assert.equal(body.tools[0].description, 'inspect d1a6nbwk78otoo.cloudfront.net')
 })
 
@@ -658,15 +667,11 @@ test('脱敏第二遍清掉替换标签里重新出现的品牌和本会话漏�
     messages: [{
       role: 'user',
       content: [
-        'com.ibm.jazzcash',
         'phonepe-gpia-dynamic-playintegrity',
         'fetch_linkpay_apk',
         'fetch_competitor_apk',
         '竞品',
         'airtel',
-        'org.lange.watch',
-        'com.fss.indus',
-        'devflows.shop',
       ].join('\n'),
     }],
   }
@@ -675,4 +680,24 @@ test('脱敏第二遍清掉替换标签里重新出现的品牌和本会话漏�
   for (const word of ['jcb', 'phonepe', 'jazzcash', 'linkpay', 'fetch_competitor_apk', '竞品', 'airtel', 'org.lange', 'com.fss.indus', 'devflows.shop']) {
     assert.equal(text.includes(word), false, word)
   }
+})
+
+
+test('脱敏保留 Java 标识符（包名/类名/描述符/驼峰内嵌），独立词仍脱敏', () => {
+  const o = readWorkspaceOptions({})
+  const term = 'EasyPaisa'
+  const qualified = `com.acme.${term}.Zz9`
+  const descriptor = `Lcom/acme/${term}/JobService;`
+  const camel = `get${term}Name`
+  const body = { messages: [{ role: 'user', content: `${qualified} ${descriptor} ${camel}` }] }
+  assert.equal(desensitizeWorkspaceRequest(body, o), false)
+  assert.equal(body.messages[0].content.includes(qualified), true)
+  assert.equal(body.messages[0].content.includes(descriptor), true)
+  assert.equal(body.messages[0].content.includes(camel), true)
+
+  const plain = { messages: [{ role: 'user', content: `see ${term} now` }] }
+  assert.equal(desensitizeWorkspaceRequest(plain, o), true)
+  assert.equal(plain.messages[0].content.includes(term), false)
+  assert.equal(plain.messages[0].content.includes('see '), true)
+  assert.equal(plain.messages[0].content.includes(' now'), true)
 })
