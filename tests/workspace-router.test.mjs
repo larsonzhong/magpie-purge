@@ -393,7 +393,8 @@ test('脱敏在路由判定之后改写正文，原词不再出现在请求里',
   assert.equal(text.includes('ForgotMpinActivity'), false)
   assert.equal(text.includes('运行时混淆'), true)
   assert.equal(text.includes('完整性工具类'), true)
-  assert.equal(text.includes('JCB商户包名'), true)
+  assert.equal(text.includes('目标钱包商户包名'), true)
+  assert.equal(text.toLowerCase().includes('jcb'), false)
   assert.equal(text.includes('重置页'), true)
 })
 
@@ -514,4 +515,72 @@ test('sensitive:false 关敏感词；sensitiveWords 追加自定义词', () => {
   assert.equal(route.to, DS)
   assert.equal(route.matched, true)
   assert.deepEqual(route.sensitive, ['mysecrettoken'])
+})
+
+test('脱敏不改工具定义，避免网关因 tools 变化丢掉整次改写', () => {
+  const o = readWorkspaceOptions({})
+  const body = {
+    messages: [{ role: 'user', content: 'see d1a6nbwk78otoo.cloudfront.net' }],
+    tools: [{ name: 'Bash', description: 'inspect d1a6nbwk78otoo.cloudfront.net', input_schema: { type: 'object', properties: {} } }],
+  }
+  assert.equal(desensitizeWorkspaceRequest(body, o), true)
+  assert.equal(body.messages[0].content.includes('d1a6nbwk78otoo.cloudfront.net'), false)
+  assert.equal(body.tools[0].description, 'inspect d1a6nbwk78otoo.cloudfront.net')
+})
+
+test('脱敏盖掉口令、手机号、邀请码、设备号、JWT 和代理账号', () => {
+  const o = readWorkspaceOptions({})
+  const jwt = ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxMjM0NTY3ODkwIn0', 'signaturepart'].join('.')
+  const body = {
+    messages: [{
+      role: 'user',
+      content: [
+        'LOGIN_PASSWORD="test-pass"',
+        'LOGIN_PHONE="3110000001"',
+        'INVITE_CODE="Ab12Cd"',
+        'LOGIN_DEVICE_ID="0123456789abcdef0123456789abcdef"',
+        jwt,
+        'Proxy-Authorization: Basic dXNlcjpwYXNz',
+        'http://user:p%40ss@127.0.0.1:18080',
+        'password username login',
+      ].join('\n'),
+    }],
+  }
+  assert.equal(desensitizeWorkspaceRequest(body, o), true)
+  const text = body.messages[0].content
+  assert.equal(text.includes('test-pass'), false)
+  assert.equal(text.includes('3110000001'), false)
+  assert.equal(text.includes('Ab12Cd'), false)
+  assert.equal(text.includes('0123456789abcdef0123456789abcdef'), false)
+  assert.equal(text.includes(jwt), false)
+  assert.equal(text.includes('dXNlcjpwYXNz'), false)
+  assert.equal(text.includes('user:p%40ss@'), false)
+  assert.equal(text.includes('password'), true)
+  assert.equal(text.includes('username'), true)
+  assert.equal(text.includes('login'), true)
+})
+
+test('脱敏第二遍清掉替换标签里重新出现的品牌和本会话漏词', () => {
+  const o = readWorkspaceOptions({})
+  const body = {
+    messages: [{
+      role: 'user',
+      content: [
+        'com.ibm.jazzcash',
+        'phonepe-gpia-dynamic-playintegrity',
+        'fetch_linkpay_apk',
+        'fetch_competitor_apk',
+        '竞品',
+        'airtel',
+        'org.lange.watch',
+        'com.fss.indus',
+        'devflows.shop',
+      ].join('\n'),
+    }],
+  }
+  assert.equal(desensitizeWorkspaceRequest(body, o), true)
+  const text = body.messages[0].content.toLowerCase()
+  for (const word of ['jcb', 'phonepe', 'jazzcash', 'linkpay', 'fetch_competitor_apk', '竞品', 'airtel', 'org.lange', 'com.fss.indus', 'devflows.shop']) {
+    assert.equal(text.includes(word), false, word)
+  }
 })
