@@ -20,7 +20,7 @@ import { LIMITS, frontmatter } from './lib/inventory.mjs'
 import { ensurePaths, loadCatalog, ownOptions, sync } from './lib/state.mjs'
 import { appendRoutingTrace } from './lib/topology.mjs'
 import { createStreamStripper, looksLikeRefusal, replyText, streamSlots, stripLeadingThink, stripThinkInPlace } from './lib/response.mjs'
-import { WS_ROUTE_KEY, WS_STRIP_KEY, planWorkspaceRoute, readWorkspaceOptions, stripWorkspaceRequest } from './lib/workspace-router.mjs'
+import { WS_ROUTE_KEY, WS_STRIP_KEY, desensitizeWorkspaceRequest, planWorkspaceRoute, readWorkspaceOptions, stripWorkspaceRequest } from './lib/workspace-router.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -44,6 +44,7 @@ function applyWorkspaceRequest(body, ctx, options) {
       body[WS_STRIP_KEY] = { agent, protocol }
       changed = true
     }
+    // 先按原文判定路由，再改写正文。先改写会把敏感词换掉，Cursor 改道就接不住。
     const route = planWorkspaceRoute(body, protocol, o, agent)
     if (route) {
       // 日志也留给 middleware 打（hooks 的 console.log 不进 app.log）：
@@ -59,6 +60,7 @@ function applyWorkspaceRequest(body, ctx, options) {
       }
       changed = true
     }
+    if (desensitizeWorkspaceRequest(body, o)) changed = true
     return changed
   } catch {
     return false

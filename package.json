@@ -99,6 +99,7 @@
         "keywords": [],
         "sensitive": true,
         "sensitiveWords": [],
+        "desensitize": true,
         "maxScanChars": 1500000,
         "log": true,
         "strip": true,

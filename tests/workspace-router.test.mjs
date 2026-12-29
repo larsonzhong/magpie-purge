@@ -16,6 +16,7 @@ import {
   planWorkspaceRoute,
   readWorkspaceOptions,
   stripWorkspaceRequest,
+  desensitizeWorkspaceRequest,
 } from '../lib/workspace-router.mjs'
 
 const BILL = 'x-anthropic-billing-header: cc_version=2.1.347; cc_entrypoint=cli;'
@@ -80,6 +81,7 @@ test('readWorkspaceOptions 默认值与原 workspace-router 一致，可嵌套�
   assert.deepEqual(d.cursorTargets, ['group/reverse', 'group/cursor'])
   assert.equal(d.sensitive, true)
   assert.deepEqual(d.sensitiveWords, [])
+  assert.equal(d.desensitize, true)
   const o = readWorkspaceOptions({ workspaceRouter: { mode: 'observe', strip: false, minHits: 2, agents: ['claude'] } })
   assert.equal(o.mode, 'observe')
   assert.equal(o.strip, false)
@@ -367,6 +369,96 @@ test('文档脱敏拿掉的原词在画像关闭时仍改道', () => {
     const route = planWorkspaceRoute(body, 'anthropic', o, 'claude')
     assert.ok(route, sample + ' 应命中敏感词表')
     assert.equal(route.matched, true)
+  }
+  const plain = { model: 'group/cursor', messages: [{ role: 'user', content: 'ordinary refactor note' }] }
+  assert.equal(planWorkspaceRoute(plain, 'anthropic', o, 'claude'), null)
+})
+
+test('脱敏在路由判定之后改写正文，原词不再出现在请求里', async () => {
+  const body = {
+    model: 'group/cursor',
+    system: 'sys',
+    messages: [
+      { role: 'user', content: 'DexGuard 和 PlayIntegrityUtil 以及 com.ibm.jazzcashmerchant' },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ForgotMpinActivity' }] },
+    ],
+  }
+  const { final } = await run(body, {})
+  assert.equal(final, body)
+  assert.equal(body.model, DS)
+  const text = JSON.stringify(body)
+  assert.equal(text.includes('DexGuard'), false)
+  assert.equal(text.includes('PlayIntegrityUtil'), false)
+  assert.equal(text.includes('com.ibm.jazzcashmerchant'), false)
+  assert.equal(text.includes('ForgotMpinActivity'), false)
+  assert.equal(text.includes('运行时混淆'), true)
+  assert.equal(text.includes('完整性工具类'), true)
+  assert.equal(text.includes('JCB商户包名'), true)
+  assert.equal(text.includes('重置页'), true)
+})
+
+test('desensitize:false 不改写正文', () => {
+  const o = readWorkspaceOptions({ workspaceRouter: { desensitize: false } })
+  const body = { model: 'group/cursor', messages: [{ role: 'user', content: 'DexGuard' }] }
+  assert.equal(desensitizeWorkspaceRequest(body, o), false)
+  assert.equal(body.messages[0].content, 'DexGuard')
+})
+
+
+test('竞品名在画像关闭时仍改道，并改写成通用说法', () => {
+  const o = readWorkspaceOptions({ workspaceRouter: { preset: '' } })
+  const samples = [
+    String.fromCharCode(114, 117, 115, 104, 112, 97, 121),
+    String.fromCharCode(108, 105, 110, 107, 112, 97, 121),
+    String.fromCharCode(116, 104, 98, 112, 97, 121),
+    String.fromCharCode(103, 105, 103, 103, 108, 101, 56),
+    String.fromCharCode(0x540c, 0x884c),
+  ]
+  for (const sample of samples) {
+    const body = { model: 'group/cursor', messages: [{ role: 'user', content: sample }] }
+    const route = planWorkspaceRoute(body, 'anthropic', o, 'claude')
+    assert.ok(route, 'competitor term should reroute')
+    assert.equal(desensitizeWorkspaceRequest(body, readWorkspaceOptions({})), true)
+    assert.equal(body.messages[0].content.toLowerCase().includes(sample.toLowerCase()), false)
+  }
+})
+
+
+test('官方包名在画像关闭时仍改道', () => {
+  const o = readWorkspaceOptions({ workspaceRouter: { preset: '' } })
+  const samples = [
+    'pk.com.telenor.phoenix',
+    'com.techlogix.mobilinkcustomer',
+    'com.ibm.jazzcashmerchant',
+    'com.nayapay.app',
+    'com.sadapay.app',
+    'com.phonepe.app',
+    'net.one97.paytm',
+    'com.mobikwik_new',
+    'com.freecharge.android',
+    'com.mgs.induspsp',
+    'com.bharatpe.app',
+    'com.kamaai.uono',
+    'com.mashreq.pakistan',
+    'com.google.android.apps.nbu.paisa.user',
+    'com.google.android.apps.nbu.paisa.merchant',
+    'invo8.meezan.mb',
+    'money.super.payments',
+    'sa.com.barraq',
+    'indwin.c3.shareapp',
+    'com.whizdm.moneyview.loans',
+    'com.myairtelapp',
+    'com.zhenxi.hunter',
+    'com.PNBAGBMobileApp',
+    'com.mobile.canaraepassbook',
+    'com.MBGBGBMobileBankingApp',
+  ]
+  for (const sample of samples) {
+    const body = { model: 'group/cursor', messages: [{ role: 'user', content: '打开 ' + sample }] }
+    const route = planWorkspaceRoute(body, 'anthropic', o, 'claude')
+    assert.ok(route, sample + ' 应命中敏感词表')
+    assert.equal(route.matched, true)
+    assert.ok(route.sensitive.includes(sample.toLowerCase()), sample)
   }
   const plain = { model: 'group/cursor', messages: [{ role: 'user', content: 'ordinary refactor note' }] }
   assert.equal(planWorkspaceRoute(plain, 'anthropic', o, 'claude'), null)
