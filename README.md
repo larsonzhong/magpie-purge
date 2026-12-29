@@ -25,7 +25,7 @@
 | 项目 | 说明 |
 | --- | --- |
 | npm | [`@fish-under-sea/magpie-purge`](https://www.npmjs.com/package/@fish-under-sea/magpie-purge) |
-| 仓库 | <https://github.com/Fish-under-sea/magpie-purge> |
+| 仓库 | <https://github.com/larsonzhong/magpie-purge>（fork；上游 <https://github.com/Fish-under-sea/magpie-purge>） |
 | 侧栏名字 | 破甲&注入（`magpie.page.titles`） |
 | 当前版本 | `0.9.4`（本地合并版） |
 | 许可 | MIT |
@@ -58,7 +58,7 @@
 magpie plugin add @fish-under-sea/magpie-purge
 
 # 或从本仓目录安装
-git clone https://github.com/Fish-under-sea/magpie-purge
+git clone https://github.com/larsonzhong/magpie-purge
 magpie plugin add "./magpie-purge"
 magpie plugin list
 ```

@@ -25,7 +25,7 @@ This is a single-package **page plugin + gateway hook** for magpie—not a FISH 
 | Field | Details |
 | --- | --- |
 | npm | [`@fish-under-sea/magpie-purge`](https://www.npmjs.com/package/@fish-under-sea/magpie-purge) |
-| Repository | <https://github.com/Fish-under-sea/magpie-purge> |
+| Repository | <https://github.com/larsonzhong/magpie-purge> (fork; upstream <https://github.com/Fish-under-sea/magpie-purge>) |
 | Sidebar Title | 破甲&注入 (`magpie.page.titles`) |
 | Current Version | `0.9.3` |
 | License | MIT |
@@ -58,7 +58,7 @@ Upstream `agent-purge`'s magpie plugin only reads personas from `~/.agent-purge/
 magpie plugin add @fish-under-sea/magpie-purge
 
 # Or install from a local clone
-git clone https://github.com/Fish-under-sea/magpie-purge
+git clone https://github.com/larsonzhong/magpie-purge
 magpie plugin add "./magpie-purge"
 magpie plugin list
 ```

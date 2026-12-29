@@ -27,11 +27,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Fish-under-sea/magpie-purge.git"
+    "url": "git+https://github.com/larsonzhong/magpie-purge.git"
   },
-  "homepage": "https://github.com/Fish-under-sea/magpie-purge#readme",
+  "homepage": "https://github.com/larsonzhong/magpie-purge#readme",
   "bugs": {
-    "url": "https://github.com/Fish-under-sea/magpie-purge/issues"
+    "url": "https://github.com/larsonzhong/magpie-purge/issues"
   },
   "publishConfig": {
     "access": "public"
