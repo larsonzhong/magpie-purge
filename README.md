@@ -186,7 +186,7 @@ purge 顶层已有 `mode` / `agents`（人设注入用），所以合并选项�
 | `sensitive` | `true` | 内置敏感词表拦截：命中任一即改道，不依赖画像 |
 | `sensitiveWords` | `[]` | 追加自定义敏感词（字面子串，不区分大小写，与内置表并集） |
 | `desensitize` | `true` | 路由判定后改写请求正文：文档脱敏原词换成通用说法 |
-| `desenseLog` | `true` | 脱敏改写后写一行 `workspace-router: desensitize`（命中条数、命中词、正则类别、脱敏后的请求体 `body`）到 app.log |
+| `desenseLog` | `true` | 脱敏改写后写一行 `workspace-router: desensitize`（命中条数、命中词、正则类别、脱敏后的请求体 `body`）到 app.log；整份 body 含 tools 定义，单行会较长 |
 | `reroute` | `false` | `true` 才按画像/敏感词把 Cursor 方向请求改道 `reverseModel`；默认不改道，落点由所选模型决定 |
 | `maxScanChars` | `1500000` | 最多扫描多少字符的请求文本 |
 | `strip` | `true` | 摘 Claude Code 客户端注入 |
