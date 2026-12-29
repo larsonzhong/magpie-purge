@@ -350,6 +350,28 @@ test('敏感词命中即改道（不依赖画像）：preset 关掉也能拦', a
   } finally { cap.restore() }
 })
 
+test('文档脱敏拿掉的原词在画像关闭时仍改道', () => {
+  const o = readWorkspaceOptions({ workspaceRouter: { preset: '' } })
+  const samples = [
+    'in.dev.jazzcash.xp',
+    'JazzcashModule',
+    'com.ibm.jazzcash.util',
+    'libpiine',
+    'build_lg.py',
+    'check_v7a_base.py',
+    'JcbPlayIntegrity.install',
+    'fetchPlayIntegrityToken',
+  ]
+  for (const sample of samples) {
+    const body = { model: 'group/cursor', messages: [{ role: 'user', content: sample }] }
+    const route = planWorkspaceRoute(body, 'anthropic', o, 'claude')
+    assert.ok(route, sample + ' 应命中敏感词表')
+    assert.equal(route.matched, true)
+  }
+  const plain = { model: 'group/cursor', messages: [{ role: 'user', content: 'ordinary refactor note' }] }
+  assert.equal(planWorkspaceRoute(plain, 'anthropic', o, 'claude'), null)
+})
+
 test('sensitive:false 关敏感词；sensitiveWords 追加自定义词', () => {
   const off = readWorkspaceOptions({ workspaceRouter: { preset: '', sensitive: false } })
   const body = { model: 'group/cursor', messages: [{ role: 'user', content: 'ForgotMpinActivity' }] }

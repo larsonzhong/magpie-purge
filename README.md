@@ -160,7 +160,7 @@ magpie plugin options magpie-purge '{"refusalWatch":false}'
 本仓库 `0.9.4`（本地合并版）把原 `workspace-router` 中间件的两件事并进本插件（原独立中间件已注销）：
 
 1. **摘 Claude Code 客户端注入**（默认开）：system 里 `x-anthropic-billing-header:` 块、SDK 身份块、`IMPORTANT: Assist with authorized security testing … defensive use cases.` 段；可配 `systemReminders` / `hookMessages` / `tools` / 自定义 `rules`。
-2. **工作空间画像路由**（默认开）：目标是 `cursor/*` 或 `cursorTargets` 路由组（默认 `["group/reverse", "group/cursor"]`）且请求文本命中 RunAppWorkspace 画像（逆向/协议/加密/签名/安全中英文词、钱包银行支付术语、PII 与密钥词等），或命中内置敏感词表（`sensitive`，默认开：jcb 锚点里的复合标识符、`phonepe-smali-repack` 等技能名 token，小写子串匹配）时，改道 `deepseek/deepseek-v4-flash`，不向 Cursor 发请求；不命中仍走原模型。
+2. **工作空间画像路由**（默认开）：目标是 `cursor/*` 或 `cursorTargets` 路由组（默认 `["group/reverse", "group/cursor"]`）且请求文本命中 RunAppWorkspace 画像（逆向/协议/加密/签名/安全中英文词、钱包银行支付术语、PII 与密钥词等），或命中内置敏感词表（`sensitive`，默认开：jcb 锚点复合标识符、文档脱敏拿掉的原类名/包名/旧技能名，小写子串匹配）时，改道 `deepseek/deepseek-v4-flash`，不向 Cursor 发请求；不命中仍走原模型。
 
 **为什么分两处执行**：magpie 网关会回滚「hook 改了 model」的请求（并取消该请求的 onResponse），所以：
 
