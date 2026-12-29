@@ -424,6 +424,45 @@ test('竞品名在画像关闭时仍改道，并改写成通用说法', () => {
 })
 
 
+test('官方包名、钱包名、抓包路径脱敏后不再出现', () => {
+  const o = readWorkspaceOptions({})
+  const samples = [
+    'pk.com.telenor.phoenix',
+    'com.techlogix.mobilinkcustomer',
+    'com.nayapay.app',
+    'com.sadapay.app',
+    'EasyPaisa',
+    'easypaisa',
+    'JazzCash',
+    'ssl_capture',
+    'Frida',
+    'frida-server',
+    'data.username',
+    'data.password',
+  ]
+  for (const sample of samples) {
+    const body = { messages: [{ role: 'user', content: 'see ' + sample }] }
+    assert.equal(desensitizeWorkspaceRequest(body, o), true, sample)
+    assert.equal(body.messages[0].content.toLowerCase().includes(sample.toLowerCase()), false, sample)
+  }
+  const routed = { model: 'group/cursor', messages: [{ role: 'user', content: 'see EasyPaisa pk.com.telenor.phoenix' }] }
+  const route = planWorkspaceRoute(routed, 'anthropic', o, 'claude')
+  assert.ok(route && route.matched)
+  assert.equal(desensitizeWorkspaceRequest(routed, o), true)
+  assert.equal(routed.messages[0].content.includes('EasyPaisa'), false)
+  assert.equal(routed.messages[0].content.includes('pk.com.telenor.phoenix'), false)
+  const leak = {
+    messages: [{ role: 'user', content: '邀请码 `Ab12CdEf` 手机 +92 300****000 以及 03990000000 password username login' }],
+  }
+  assert.equal(desensitizeWorkspaceRequest(leak, o), true)
+  assert.equal(leak.messages[0].content.includes('Ab12CdEf'), false)
+  assert.equal(leak.messages[0].content.includes('+92'), false)
+  assert.equal(leak.messages[0].content.includes('03990000000'), false)
+  assert.equal(leak.messages[0].content.includes('password'), true)
+  assert.equal(leak.messages[0].content.includes('username'), true)
+  assert.equal(leak.messages[0].content.includes('login'), true)
+})
+
 test('官方包名在画像关闭时仍改道', () => {
   const o = readWorkspaceOptions({ workspaceRouter: { preset: '' } })
   const samples = [
