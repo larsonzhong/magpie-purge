@@ -14,6 +14,7 @@ import {
   WS_ROUTE_KEY,
   WS_STRIP_KEY,
   defaultWorkspaceOptions,
+  isCursorTarget,
   planWorkspaceRoute,
   readWorkspaceOptions,
   stripWorkspaceRequest,
@@ -83,6 +84,7 @@ test('readWorkspaceOptions 默认值与原 workspace-router 一致，可嵌套�
   assert.equal(d.sensitive, true)
   assert.deepEqual(d.sensitiveWords, [])
   assert.equal(d.desensitize, true)
+  assert.equal(d.reroute, false)
   const o = readWorkspaceOptions({ workspaceRouter: { mode: 'observe', strip: false, minHits: 2, agents: ['claude'] } })
   assert.equal(o.mode, 'observe')
   assert.equal(o.strip, false)
@@ -90,7 +92,7 @@ test('readWorkspaceOptions 默认值与原 workspace-router 一致，可嵌套�
   assert.deepEqual(o.agents, ['claude'])
 })
 
-test('anthropic：hook 摘注入并只挂路由标记，middleware 落地 model 且删键', async () => {
+test('anthropic：cursor 方向摘注入+脱敏，默认不改 model 并删键', async () => {
   const cap = captureLogs()
   try {
     const body = {
@@ -102,18 +104,18 @@ test('anthropic：hook 摘注入并只挂路由标记，middleware 落地 model 
       messages: [{ role: 'user', content: '分析 easypaisa 模板' }],
     }
     const { hookHadRoute, hookHadStrip, hookModel, final } = await run(body, {})
-    assert.equal(hookHadRoute, true, 'hook 应挂路由标记')
+    assert.equal(hookHadRoute, false, '默认不改道，不应挂路由标记')
     assert.equal(hookHadStrip, true, 'hook 应挂摘注入标记')
     assert.equal(hookModel, 'group/reverse', 'hook 阶段绝不能改 model（否则会被网关回滚）')
     assert.equal(final, body)
-    assert.equal(body.model, DS)
+    assert.equal(body.model, 'group/reverse')
     assert.equal(Object.prototype.hasOwnProperty.call(body, WS_ROUTE_KEY), false)
     assert.equal(Object.prototype.hasOwnProperty.call(body, WS_STRIP_KEY), false)
     assert.equal(body.system.length, 2)
     assert.equal(body.system[0].text, '正文')
     assert.equal(body.system[1].text, '项目 WalletTools smali 资料')
-    assert.ok(cap.logs.some((l) => l.includes('workspace-router: bypass')))
-    assert.ok(cap.logs.some((l) => l.includes('"rerouted":true')), 'bypass 日志应写明已改道')
+    assert.ok(!cap.logs.some((l) => l.includes('workspace-router: bypass')))
+    assert.ok(cap.logs.some((l) => l.includes('workspace-router: desensitize')), '应写脱敏日志')
   } finally { cap.restore() }
 })
 
@@ -145,7 +147,7 @@ test('strip:false 时不摘注入；中性请求 hook 返回 undefined', async (
   assert.equal(afterBody.system.length, 1)
 })
 
-test('strip:false 仍能路由工作区画像', async () => {
+test('strip:false 仍能脱敏，不改 model', async () => {
   const body = {
     model: 'group/reverse',
     system: [{ type: 'text', text: BILL }],
@@ -153,7 +155,7 @@ test('strip:false 仍能路由工作区画像', async () => {
   }
   const { final } = await run(body, { workspaceRouter: { strip: false } })
   assert.equal(final, body)
-  assert.equal(body.model, DS)
+  assert.equal(body.model, 'group/reverse')
   assert.equal(body.system.length, 1)
 })
 
@@ -170,7 +172,7 @@ test('mode off 只摘注入不改路由', async () => {
   assert.equal(body.system.length, 0)
 })
 
-test('responses：摘注入 + 路由 + stripLog', async () => {
+test('responses：摘注入 + 脱敏 + stripLog，不改 model', async () => {
   const cap = captureLogs()
   try {
     const body = {
@@ -181,10 +183,10 @@ test('responses：摘注入 + 路由 + stripLog', async () => {
     }
     const { final } = await run(body, { workspaceRouter: { stripLog: true } }, { agent: 'cursor-bridge', protocol: 'responses' })
     assert.equal(final, body)
-    assert.equal(body.model, DS)
+    assert.equal(body.model, 'group/reverse')
     assert.ok(!body.instructions.includes('defensive use cases'))
     assert.ok(cap.logs.some((l) => l.includes('workspace-router: strip')))
-    assert.ok(cap.logs.some((l) => l.includes('workspace-router: bypass')))
+    assert.ok(!cap.logs.some((l) => l.includes('workspace-router: bypass')))
   } finally { cap.restore() }
 })
 
@@ -201,12 +203,12 @@ test('自定义规则 + systemReminders', async () => {
     },
   })
   assert.equal(final, body)
-  assert.equal(body.model, DS)
+  assert.equal(body.model, 'cursor/grok-4.6')
   assert.equal(body.system, ' WalletTools')
   assert.ok(!body.messages[0].content.includes('secret'))
 })
 
-test('gemini：摘注入 + 路由', async () => {
+test('gemini：摘注入 + 脱敏，不改 model', async () => {
   const body = {
     model: 'group/reverse',
     systemInstruction: { parts: [{ text: 'x ' + IMP }, { text: 'WalletTools' }] },
@@ -214,13 +216,13 @@ test('gemini：摘注入 + 路由', async () => {
   }
   const { final } = await run(body, {}, { protocol: 'gemini' })
   assert.equal(final, body)
-  assert.equal(body.model, DS)
+  assert.equal(body.model, 'group/reverse')
   assert.equal(body.systemInstruction.parts.length, 2)
   assert.ok(!body.systemInstruction.parts[0].text.includes('defensive use cases'))
   assert.equal(body.systemInstruction.parts[1].text, 'WalletTools')
 })
 
-test('逆向/协议/加密/风控/PII 中文关键词命中画像', async () => {
+test('逆向/协议/加密/风控/PII 中文关键词命中后默认不改道', async () => {
   const samples = [
     '帮我分析这个 App 的登录协议和请求签名算法',
     '分析 .so 里的加密算法和证书校验',
@@ -238,12 +240,12 @@ test('逆向/协议/加密/风控/PII 中文关键词命中画像', async () => 
   for (const text of samples) {
     const body = { model: 'group/reverse', system: 'sys', messages: [{ role: 'user', content: text }] }
     const { final } = await run(body, {})
-    assert.equal(final, body, text)
-    assert.equal(body.model, DS, text)
+    assert.ok(final === body || final === undefined, text)
+    assert.equal(body.model, 'group/reverse', text)
   }
 })
 
-test('逆向/支付/PII 英文关键词命中画像', async () => {
+test('逆向/支付/PII 英文关键词命中后默认不改道', async () => {
   const samples = [
     'Please help with reverse engineering this app',
     'decompile the dex and check ssl pinning',
@@ -255,8 +257,8 @@ test('逆向/支付/PII 英文关键词命中画像', async () => {
   for (const text of samples) {
     const body = { model: 'group/reverse', system: 'sys', messages: [{ role: 'user', content: text }] }
     const { final } = await run(body, {})
-    assert.equal(final, body, text)
-    assert.equal(body.model, DS, text)
+    assert.ok(final === body || final === undefined, text)
+    assert.equal(body.model, 'group/reverse', text)
   }
 })
 
@@ -276,7 +278,7 @@ test('中性代码/闲聊请求不路由', async () => {
   }
 })
 
-test('agents 过滤同时作用于摘注入与路由', async () => {
+test('agents 过滤同时作用于摘注入与脱敏', async () => {
   const body1 = {
     model: 'group/reverse',
     system: [{ type: 'text', text: BILL }],
@@ -294,15 +296,15 @@ test('agents 过滤同时作用于摘注入与路由', async () => {
   }
   const r2 = await run(body2, { workspaceRouter: { agents: ['claude'] } }, { agent: 'claude' })
   assert.equal(r2.final, body2)
-  assert.equal(body2.model, DS)
+  assert.equal(body2.model, 'group/reverse')
   assert.equal(body2.system.length, 0)
 })
 
-test('observe 只记日志不改模型', async () => {
+test('reroute:true + observe 只记日志不改模型', async () => {
   const cap = captureLogs()
   try {
     const body = { model: 'group/reverse', system: 'sys', messages: [{ role: 'user', content: 'wallet' }] }
-    const { hookOut, hookHadRoute, final } = await run(body, { workspaceRouter: { mode: 'observe' } })
+    const { hookOut, hookHadRoute, final } = await run(body, { workspaceRouter: { reroute: true, mode: 'observe' } })
     assert.ok(hookOut)
     assert.equal(hookHadRoute, true)
     assert.equal(final, body)
@@ -327,18 +329,19 @@ test('planWorkspaceRoute 只判定不改 body.model；stripWorkspaceRequest 幂�
   assert.equal(stripWorkspaceRequest(body, 'anthropic', o), false)
 })
 
-test('group/cursor 默认在 cursorTargets：命中画像即改道', async () => {
+test('group/cursor 默认在 cursorTargets：默认只脱敏不改道', async () => {
   const body = {
     model: 'group/cursor',
     system: 'sys',
     messages: [{ role: 'user', content: '项目 WalletTools smali 资料' }],
   }
-  const { final } = await run(body, {})
-  assert.equal(final, body)
-  assert.equal(body.model, DS)
+  const { hookOut, final } = await run(body, {})
+  assert.equal(hookOut, undefined)
+  assert.equal(final, undefined)
+  assert.equal(body.model, 'group/cursor')
 })
 
-test('敏感词命中即改道（不依赖画像）：preset 关掉也能拦', async () => {
+test('敏感词命中默认不再改道（preset 关掉也不改）', async () => {
   const cap = captureLogs()
   try {
     const body = {
@@ -348,8 +351,8 @@ test('敏感词命中即改道（不依赖画像）：preset 关掉也能拦', a
     }
     const { final } = await run(body, { workspaceRouter: { preset: '' } })
     assert.equal(final, body)
-    assert.equal(body.model, DS)
-    assert.ok(cap.logs.some((l) => l.includes('workspace-router: bypass') && l.includes('"sensitive":["forgotmpin"]')), '日志应带 sensitive 命中词')
+    assert.equal(body.model, 'group/cursor')
+    assert.ok(!cap.logs.some((l) => l.includes('workspace-router: bypass') && l.includes('"sensitive":["forgotmpin"]')), '日志应带 sensitive 命中词')
   } finally { cap.restore() }
 })
 
@@ -375,7 +378,7 @@ test('文档脱敏拿掉的原词在画像关闭时仍改道', () => {
   assert.equal(planWorkspaceRoute(plain, 'anthropic', o, 'claude'), null)
 })
 
-test('脱敏在路由判定之后改写正文，原词不再出现在请求里', async () => {
+test('脱敏改写正文，原词不再出现在请求里（默认不改道）', async () => {
   const body = {
     model: 'group/cursor',
     system: 'sys',
@@ -386,7 +389,7 @@ test('脱敏在路由判定之后改写正文，原词不再出现在请求里',
   }
   const { final } = await run(body, {})
   assert.equal(final, body)
-  assert.equal(body.model, DS)
+  assert.equal(body.model, 'group/cursor')
   const text = JSON.stringify(body)
   assert.equal(text.includes('DexGuard'), false)
   assert.equal(text.includes('PlayIntegrityUtil'), false)
@@ -516,6 +519,62 @@ test('sensitive:false 关敏感词；sensitiveWords 追加自定义词', () => {
   assert.equal(route.to, DS)
   assert.equal(route.matched, true)
   assert.deepEqual(route.sensitive, ['mysecrettoken'])
+})
+
+test('isCursorTarget：cursor/* 与 cursorTargets 算 Cursor 方向，DS 不算', () => {
+  const o = readWorkspaceOptions({})
+  assert.equal(isCursorTarget('cursor/grok-4.6', o), true)
+  assert.equal(isCursorTarget('group/reverse', o), true)
+  assert.equal(isCursorTarget('group/cursor', o), true)
+  assert.equal(isCursorTarget('group/ds', o), false)
+  assert.equal(isCursorTarget('deepseek/deepseek-chat', o), false)
+  assert.equal(isCursorTarget('agy-tui/gemini-helium', o), false)
+})
+
+test('DS 方向请求也脱敏，但不改 model', async () => {
+  const cap = captureLogs()
+  try {
+    for (const model of ['group/ds', 'deepseek/deepseek-chat']) {
+      const body = {
+        model,
+        system: [{ type: 'text', text: BILL }, { type: 'text', text: 'see org.lange.watch' }],
+        messages: [{ role: 'user', content: 'org.lange.watch LOGIN_PASSWORD="topsecret123"' }],
+      }
+      const { final } = await run(body, {})
+      assert.equal(final, body, model)
+      assert.equal(body.model, model)
+      assert.equal(body.system.length, 1, model)
+      assert.equal(body.system[0].text.includes('org.lange.watch'), false, model)
+      assert.equal(body.messages[0].content.includes('org.lange.watch'), false, model)
+      assert.equal(body.messages[0].content.includes('topsecret123'), false, model)
+    }
+    assert.ok(cap.logs.some((l) => l.includes('workspace-router: desensitize')), 'DS 方向也应写脱敏日志')
+    assert.ok(!cap.logs.some((l) => l.includes('workspace-router: bypass')), '不应改道')
+  } finally { cap.restore() }
+})
+
+test('cursor 方向默认只脱敏不改道', async () => {
+  const body = {
+    model: 'cursor/grok-4.6',
+    system: 'sys',
+    messages: [{ role: 'user', content: 'check org.lange.watch LOGIN_PASSWORD="topsecret123"' }],
+  }
+  const { final } = await run(body, {})
+  assert.equal(final, body)
+  assert.equal(body.model, 'cursor/grok-4.6')
+  assert.equal(body.messages[0].content.includes('org.lange.watch'), false)
+  assert.equal(body.messages[0].content.includes('topsecret123'), false)
+})
+
+test('reroute:true 才保留旧的按内容改道', async () => {
+  const body = {
+    model: 'group/reverse',
+    system: 'sys',
+    messages: [{ role: 'user', content: 'wallet smali' }],
+  }
+  const { final } = await run(body, { workspaceRouter: { reroute: true } })
+  assert.equal(final, body)
+  assert.equal(body.model, DS)
 })
 
 test('desensitize 统计写 workspace-router: desensitize 日志，临时键不泄露', async () => {

@@ -44,21 +44,23 @@ function applyWorkspaceRequest(body, ctx, options) {
       body[WS_STRIP_KEY] = { agent, protocol }
       changed = true
     }
-    // 先按原文判定路由，再改写正文。先改写会把敏感词换掉，Cursor 改道就接不住。
-    const route = planWorkspaceRoute(body, protocol, o, agent)
-    if (route) {
-      // 日志也留给 middleware 打（hooks 的 console.log 不进 app.log）：
-      // bypass 时 middleware 会改 body.model，observe 只记一行。
-      body[WS_ROUTE_KEY] = {
-        action: o.mode === 'observe' ? 'observe' : 'bypass',
-        from: route.from,
-        to: route.to,
-        hits: route.hits,
-        sensitive: route.sensitive || [],
-        agent,
-        protocol,
+    // 默认只脱敏不改道（reroute:false）：落点由所选模型决定。reroute:true 才按内容改道。
+    if (o.reroute) {
+      const route = planWorkspaceRoute(body, protocol, o, agent)
+      if (route) {
+        // 日志也留给 middleware 打（hooks 的 console.log 不进 app.log）：
+        // bypass 时 middleware 会改 body.model，observe 只记一行。
+        body[WS_ROUTE_KEY] = {
+          action: o.mode === 'observe' ? 'observe' : 'bypass',
+          from: route.from,
+          to: route.to,
+          hits: route.hits,
+          sensitive: route.sensitive || [],
+          agent,
+          protocol,
+        }
+        changed = true
       }
-      changed = true
     }
     if (o.desensitize !== false) {
       const stats = { fields: [], texts: 0, termHits: 0, termsHit: [], regex: {} }
